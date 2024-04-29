@@ -1207,7 +1207,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                             if (skipAnyHitShader && world_thit < min_thit) {
                                 min_thit = thit / worldToObject_tMultiplier;
                             }
-                            min_thit = thit / node_worldToObject_tMultiplier;
+                            min_thit = thit / worldToObject_tMultiplier;
                             if (debugTraversal)
                                 traversalFile << "\nUpdated Closest Hit\n";
                             min_thit_object = thit;
