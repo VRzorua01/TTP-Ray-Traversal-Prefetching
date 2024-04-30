@@ -899,7 +899,7 @@ void exec_gpgpu_sim::createSIMTCluster() {
   next_cta_group_idx = m_shader_config->n_simt_clusters;
   for (int i = 0; i < m_shader_config->n_simt_clusters; i++)
     cta_group_idx.push_back(i);
-  static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1 : cta_groups4_4096;
+  static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1_shuffled : cta_groups4_4096;
 
   m_cluster = new simt_core_cluster *[m_shader_config->n_simt_clusters];
   for (unsigned i = 0; i < m_shader_config->n_simt_clusters; i++)
