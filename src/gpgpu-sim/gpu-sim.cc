@@ -79,6 +79,7 @@ class gpgpu_sim_wrapper {};
 #include <string>
 std::vector<int> cta_group_idx;// = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29};
 int next_cta_group_idx;
+int num_cta_groups;
 std::vector<std::vector<int>> static_cta_schedule;
 #include "cta_groups.h"
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
@@ -900,7 +901,7 @@ void exec_gpgpu_sim::createSIMTCluster() {
   for (int i = 0; i < m_shader_config->n_simt_clusters; i++)
     cta_group_idx.push_back(i);
   static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1_shuffled : cta_groups4_4096;
-
+  num_cta_groups = static_cta_schedule.size();
   m_cluster = new simt_core_cluster *[m_shader_config->n_simt_clusters];
   for (unsigned i = 0; i < m_shader_config->n_simt_clusters; i++)
     m_cluster[i] =
@@ -1650,7 +1651,6 @@ bool shader_core_ctx::can_issue_1block(kernel_info_t &kernel) {
     return occupy_shader_resource_1block(kernel, false);
   } else {
     if(m_gpu->gpgpu_ctx->device_runtime->g_custom_cta_scheduling) {
-      int num_cta_groups = kernel.num_blocks() / (m_gpu->gpgpu_ctx->device_runtime->g_cta_group_size);
       return (get_n_active_cta() < m_config->max_cta(kernel)) && ((static_cta_schedule[cta_group_idx[m_sid]].size() > 0) || next_cta_group_idx != num_cta_groups);
     }
     else
