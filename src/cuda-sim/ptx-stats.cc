@@ -39,9 +39,17 @@ void ptx_stats::ptx_file_line_stats_options(option_parser_t opp) {
   option_parser_register(
       opp, "-enable_ptx_file_line_stats", OPT_BOOL, &enable_ptx_file_line_stats,
       "Turn on PTX source line statistic profiling. (1 = On)", "1");
+  std::time_t raw_time = std::time(0);
+  struct tm *time_info;
+  char time_buf[30];
+  time_info = localtime(&raw_time);
+  strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
+  std::string time_offset(time_buf);
+  std::string name = "ptx_line_stats_"+time_offset+".txt";
+  std::cout << "Writing inst latency data to " << name << std::endl;      
   option_parser_register(
       opp, "-ptx_line_stats_filename", OPT_CSTR, &ptx_line_stats_filename,
-      "Output file for PTX source line statistics.", "gpgpu_inst_stats.txt");
+      "Output file for PTX source line statistics.", name.c_str());
 }
 
 // implementations
