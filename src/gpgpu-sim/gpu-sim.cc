@@ -900,7 +900,7 @@ void exec_gpgpu_sim::createSIMTCluster() {
   next_cta_group_idx = m_shader_config->n_simt_clusters;
   for (int i = 0; i < m_shader_config->n_simt_clusters; i++)
     cta_group_idx.push_back(i);
-  static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1_shuffled : cta_groups4_4096;
+  static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1 : cta_groups4_4096;
   num_cta_groups = static_cta_schedule.size();
   m_cluster = new simt_core_cluster *[m_shader_config->n_simt_clusters];
   for (unsigned i = 0; i < m_shader_config->n_simt_clusters; i++)
@@ -1840,7 +1840,7 @@ void shader_core_ctx::issue_block2core(kernel_info_t &kernel) {
       static_cta_schedule[cta_group_idx[m_sid]].erase(static_cta_schedule[cta_group_idx[m_sid]].begin());
     }
     else {
-      assert(next_cta_group_idx != kernel.num_blocks() / (m_gpu->gpgpu_ctx->device_runtime->g_cta_group_size));
+      assert(next_cta_group_idx != num_cta_groups);
       cta_group_idx[m_sid] = next_cta_group_idx;
       next_cta_group_idx++;
       ctaid = static_cta_schedule[cta_group_idx[m_sid]][0];
