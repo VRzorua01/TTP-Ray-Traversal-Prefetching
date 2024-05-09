@@ -1650,7 +1650,7 @@ void scheduler_unit::cycle() {
               if (m_rt_core_out->has_free(m_shader->m_config->sub_core_model, m_id)
                   && !(diff_exec_units && 
                         previous_issued_inst_exec_type == exec_unit_type_t::RT)) {
-                  printf("Issuing warp %d (sm0)\n",warp(warp_id).get_kernel_cta_id());
+                  printf("Issuing warp %d in SM %d)\n",warp(warp_id).get_kernel_cta_id(), m_shader->get_sid());
                   m_shader->issue_warp(*m_rt_core_out, pI, active_mask,
                                        warp_id, m_id);
                   issued++;
