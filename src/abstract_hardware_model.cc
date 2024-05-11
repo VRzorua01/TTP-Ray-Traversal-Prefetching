@@ -942,16 +942,16 @@ void warp_inst_t::set_rt_mem_transactions(unsigned int tid, std::vector<MemoryTr
     if (it->is_prefetch_load)
     {
       //m_per_scalar_thread[tid].RT_prefetches.push_back(mem_record);
-      if (!addressExists(unique_prefetches_per_warp, (new_addr_type)it->address))
+      //if (!addressExists(unique_prefetches_per_warp, (new_addr_type)it->address))
       {
         m_per_scalar_thread[tid].RT_mem_accesses.push_back(mem_record);
-        unique_prefetches_per_warp.push_back(mem_record);
-        if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
+        //unique_prefetches_per_warp.push_back(mem_record);
+        //if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
       }
     }
   }
 
-  unique_prefetches_per_warp.clear();
+  //unique_prefetches_per_warp.clear();
 }
 
 void warp_inst_t::set_rt_mem_store_transactions(unsigned int tid, std::vector<MemoryStoreTransactionRecord>& transactions) {
@@ -1071,7 +1071,8 @@ void warp_inst_t::update_next_rt_accesses(std::deque<std::pair<new_addr_type, ne
           
           if (!addressExists(unique_prefetches_per_warp, (new_addr_type)next_access.address))
           {
-            //unique_prefetches_per_warp.push_back(next_access);
+            unique_prefetches_per_warp.push_back(next_access);
+            //if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
 
             // If the size (of prefetch) is larger than 32B, then split into chunks and add chunks into prefetch_mem_access_q
             if (next_access.size > 32) {
