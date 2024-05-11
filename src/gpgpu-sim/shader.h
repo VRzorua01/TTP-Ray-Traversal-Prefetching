@@ -72,7 +72,7 @@
 #define WRITE_MASK_SIZE 8
 
 class gpgpu_context;
-
+extern std::map<int,std::vector<int>> rt_start_finish_cycles;
 enum exec_unit_type_t {
   NONE = 0,
   SP = 1,

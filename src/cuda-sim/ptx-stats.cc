@@ -42,9 +42,11 @@ void ptx_stats::ptx_file_line_stats_options(option_parser_t opp) {
   char filePath[80];
   snprintf(filePath, sizeof(filePath), "ptx_line_stats_%d.txt", (int)getpid());   
   std::cout << "Writing ptx line stats to " << filePath << std::endl;
-  option_parser_register(
-      opp, "-ptx_line_stats_filename", OPT_CSTR, &ptx_line_stats_filename,
-      "Output file for PTX source line statistics.", filePath);
+  ptx_line_stats_filename = (char*)malloc(80*sizeof(char));
+  strcpy(ptx_line_stats_filename,filePath);
+  // option_parser_register(
+  //     opp, "-ptx_line_stats_filename", OPT_CSTR, &ptx_line_stats_filename,
+  //     "Output file for PTX source line statistics.", filePath);
 }
 
 // implementations
