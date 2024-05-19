@@ -58,6 +58,8 @@ class cuda_device_runtime {
   bool g_print_cta_start_finish;
   // Print rt core arrive/complete cycles for all warps
   bool g_print_rt_start_finish;
+  // Print per-warp rt latency distribution info
+  bool g_print_rt_warp_latency_dist;
 
   // backward pointer
   class gpgpu_context* gpgpu_ctx;

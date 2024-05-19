@@ -758,6 +758,11 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_print_rt_start_finish),
                          "Enable(1) or disable(0) printing RT core arrive/complete cycles for all warps. Default: 0",
                          "0");
+  option_parser_register(opp, "-print_rt_warp_latency_dist", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_rt_warp_latency_dist),
+                         "Enable(1) or disable(0) printing warp latency distribution in RT cores. Default: 0",
+                         "0");
+                         
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1374,12 +1379,20 @@ void gpgpu_sim::gpu_print_stat() {
   FILE *statfout = stdout;
   if(m_config.gpgpu_ctx->device_runtime->g_print_cta_start_finish) {
     for(auto it: cta_start_finish_cycles)
-      fprintf(statfout,"CTA: %d, %lld, %lld, %d\n",it.first, it.second[0], it.second[1], it.second[2]);
+      fprintf(statfout,"CTA: %d %lld %lld %d\n",it.first, it.second[0], it.second[1], it.second[2]);
   }
   if(m_config.gpgpu_ctx->device_runtime->g_print_rt_start_finish) {
-    for(auto it: rt_start_finish_cycles)
-      for(int i = 0; i < it.second.size(); i+=2)
-        fprintf(statfout,"RT: %d, %lld, %lld\n",it.first, it.second[i], it.second[i+1]);
+    for(auto it: rt_start_finish_cycles) {
+      for(int i = 0; i < it.second.size(); i+=2) {
+        fprintf(statfout,"RT: %d %lld %lld ",it.first, it.second[i], it.second[i+1]);
+          for (unsigned i=0; i<warp_statuses; i++) {
+            for (unsigned j=0; j<ray_statuses; j++) {
+              fprintf(statfout, "%d ", rt_warp_latency_dist[it.first][i/2][i*ray_statuses+j]);
+            }
+          }
+        fprintf(statfout,"\n");  
+      }
+    }
   }
   std::string kernel_info_str = executed_kernel_info_string();
   fprintf(statfout, "%s", kernel_info_str.c_str());

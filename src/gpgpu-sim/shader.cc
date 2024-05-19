@@ -52,7 +52,14 @@
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
 std::map<int,std::vector<int>> rt_start_finish_cycles;
-
+// key is ctaid, value is latency distributions as in `status_num_cycles`
+std::map<int,std::vector<std::array<int,15>>> rt_warp_latency_dist;
+std::ofstream rtCacheAccesFile;
+std::string rtCacheAccessFileName;
+int rtCacheAccessIdx;
+std::ofstream L1CacheAccesFile;
+std::string L1CacheAccessFileName;
+int L1CacheAccessIdx;
 mem_fetch *shader_core_mem_fetch_allocator::alloc(
     new_addr_type addr, mem_access_type type, unsigned size, bool wr,
     unsigned long long cycle) const {
@@ -2416,7 +2423,24 @@ void ldst_unit::L1_latency_queue_cycle() {
                         m_core->get_gpu()->gpu_sim_cycle +
                             m_core->get_gpu()->gpu_tot_sim_cycle,
                         events);
-
+      if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
+        if(!L1CacheAccesFile.is_open()) {
+            std::time_t raw_time = std::time(0);
+            struct tm *time_info;
+            char time_buf[30];
+            time_info = localtime(&raw_time);
+            strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
+            std::string time_offset(time_buf);
+            L1CacheAccessFileName = "L1CacheAccessFile_"+time_offset+".csv";
+            std::cout << "Writing L1 cache access to file " << L1CacheAccessFileName << std::endl;
+            L1CacheAccesFile.open(L1CacheAccessFileName,std::ofstream::out);
+            L1CacheAccesFile << "idx,kernel_ctaid,dynamic_warpid,address,cycle,status\n";
+        }
+        auto inst = mf_next->get_inst();
+        L1CacheAccesFile << L1CacheAccessIdx << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << "," << inst.dynamic_warp_id() << "," << std::hex << mf_next->get_addr() << "," << std::dec 
+                      << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << status << "\n";
+        L1CacheAccessIdx++;
+      }  
       bool write_sent = was_write_sent(events);
       bool read_sent = was_read_sent(events);
 
@@ -2818,9 +2842,6 @@ void pipelined_simd_unit::issue(register_set &source_reg) {
     }
 */
 
-std::ofstream rt_unit::cacheAccesFile;
-std::string rt_unit::cacheAccessFileName;
-int rt_unit::cacheAccessIdx = 0;
 rt_unit::rt_unit(mem_fetch_interface *icnt,
                      shader_core_mem_fetch_allocator *mf_allocator,
                      shader_core_ctx *core,
@@ -3161,6 +3182,10 @@ void rt_unit::cycle() {
 
         // Track thread latency in RT unit
         unsigned long long total_thread_cycles = 0;
+        if(rt_warp_latency_dist.find(ctaid) != rt_warp_latency_dist.end())
+          rt_warp_latency_dist[ctaid].push_back(std::array<int,15>{});
+        else
+          rt_warp_latency_dist.emplace(ctaid, std::vector<std::array<int, 15>>(1));
         for (unsigned i=0; i<m_config->warp_size; i++) {
           if (it->second.thread_active(i)) {
             unsigned long long end_cycle = it->second.get_thread_end_cycle(i);
@@ -3169,6 +3194,12 @@ void rt_unit::cycle() {
             assert(n_total_cycles >= 0);
             total_thread_cycles += n_total_cycles;
             m_stats->add_rt_latency_dist(it->second.get_latency_dist(i));
+            unsigned int* update = it->second.get_latency_dist(i);
+            for (unsigned i=0; i<warp_statuses; i++) {
+              for (unsigned j=0; j<ray_statuses; j++) {
+                rt_warp_latency_dist[ctaid].back()[i*ray_statuses+j] += update[i*ray_statuses + j];
+              }
+            }
           }
         }
         float avg_thread_cycles = (float)total_thread_cycles / m_config->warp_size;
@@ -3610,23 +3641,6 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
     
   else {
     RT_DPRINTF("Shader %d: Sending cache request for 0x%x\n", m_sid, mf->get_uncoalesced_addr());
-    if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
-      if(!cacheAccesFile.is_open()) {
-          std::time_t raw_time = std::time(0);
-          struct tm *time_info;
-          char time_buf[30];
-          time_info = localtime(&raw_time);
-          strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
-          std::string time_offset(time_buf);
-          cacheAccessFileName = "cacheAccessFile_"+time_offset+".csv";
-          std::cout << "Writing cache access to file " << cacheAccessFileName << std::endl;
-          cacheAccesFile.open(cacheAccessFileName,std::ofstream::out);
-          cacheAccesFile << "idx,smid,kernel_ctaid,dynamic_warpid,address,cycle\n";
-      }
-      cacheAccesFile << cacheAccessIdx << "," << m_sid << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << "," << inst.dynamic_warp_id() << "," << std::hex << mf->get_addr() << "," << std::dec 
-                    << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "\n";
-      cacheAccessIdx++;
-    }
     m_stats->rt_mem_requests++;
 
     // Access cache
@@ -3635,6 +3649,24 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
       m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle,
       events
     );
+
+    if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
+      if(!rtCacheAccesFile.is_open()) {
+          std::time_t raw_time = std::time(0);
+          struct tm *time_info;
+          char time_buf[30];
+          time_info = localtime(&raw_time);
+          strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
+          std::string time_offset(time_buf);
+          rtCacheAccessFileName = "rtCacheAccessFile_"+time_offset+".csv";
+          std::cout << "Writing RT cache access to file " << rtCacheAccessFileName << std::endl;
+          rtCacheAccesFile.open(rtCacheAccessFileName,std::ofstream::out);
+          rtCacheAccesFile << "idx,smid,kernel_ctaid,dynamic_warpid,address,cycle,status\n";
+      }
+      rtCacheAccesFile << rtCacheAccessIdx << "," << m_sid << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << "," << inst.dynamic_warp_id() << "," << std::hex << mf->get_addr() << "," << std::dec 
+                    << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << status << "\n";
+      rtCacheAccessIdx++;
+    }
   }
   
   new_addr_type addr = mf->get_addr();
@@ -4265,6 +4297,10 @@ void gpgpu_sim::shader_print_scheduler_stat(FILE *fout,
 }
 
 void gpgpu_sim::shader_print_cache_stats(FILE *fout) const {
+  if(rtCacheAccesFile.is_open())
+    rtCacheAccesFile.close();  
+  if(L1CacheAccesFile.is_open())
+    L1CacheAccesFile.close();  
   // L1I
   struct cache_sub_stats total_css;
   struct cache_sub_stats css;
