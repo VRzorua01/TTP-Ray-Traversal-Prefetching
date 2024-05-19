@@ -1427,32 +1427,34 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
     for (auto t : transactions) {
         RT_DPRINTF("\ttransaction %d, address %p, size %d\n", t.type, t.address, t.size);
     }
-    if(!hasWritten) {
-        auto now = std::chrono::system_clock::now();
-        auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-        memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
-        std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
-        memAccesFile.open(memAccessFileName, std::ofstream::out);
-        memAccesFile << "idx,tid,address,size,type,ray_orig_x,ray_orig_y,ray_orig_z,ray_dir_x,ray_dir_y,ray_dir_z\n";
-        hasWritten = true;
-    }
-    else
-        memAccesFile.open(memAccessFileName, std::ofstream::out | std::ofstream::app);
+    if(ctx->device_runtime->g_print_mem_transactions) {
+        if(!hasWritten) {
+            auto now = std::chrono::system_clock::now();
+            auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+            memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
+            std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
+            memAccesFile.open(memAccessFileName, std::ofstream::out);
+            memAccesFile << "idx,tid,address,size,type,ray_orig_x,ray_orig_y,ray_orig_z,ray_dir_x,ray_dir_y,ray_dir_z\n";
+            hasWritten = true;
+        }
+        else
+            memAccesFile.open(memAccessFileName, std::ofstream::out | std::ofstream::app);
 
-    unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
-    unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
-    unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
+        unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
+        unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
+        unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
 
-    for (auto t : transactions) {
-        memAccesFile << accessIdx << "," 
-                     << tid << ","
-                     << std::hex << t.address << "," << std::dec << t.size << "," 
-                     << static_cast<int>(t.type) << ","
-                     << ray.get_origin().x << "," << ray.get_origin().y << "," << ray.get_origin().z << ","
-                     << ray.get_direction().x << "," << ray.get_direction().y << "," << ray.get_direction().z << std::endl;
+        for (auto t : transactions) {
+            memAccesFile << accessIdx << "," 
+                        << tid << ","
+                        << std::hex << t.address << "," << std::dec << t.size << "," 
+                        << static_cast<int>(t.type) << ","
+                        << ray.get_origin().x << "," << ray.get_origin().y << "," << ray.get_origin().z << ","
+                        << ray.get_direction().x << "," << ray.get_direction().y << "," << ray.get_direction().z << std::endl;
+        }
+        accessIdx++;
+        memAccesFile.close();
     }
-    accessIdx++;
-    memAccesFile.close();
     // if(node_parent_map_size < node_parent_map.size()) {
     //     if(node_parent_map_size == 0) {
     //         auto now = std::chrono::system_clock::now();

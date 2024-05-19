@@ -77,6 +77,8 @@ class gpgpu_sim_wrapper {};
 #include <iostream>
 #include <sstream>
 #include <string>
+//begin cycle, end cycle, smid
+std::map<int,std::array<int,3>> cta_start_finish_cycles;
 std::vector<int> cta_group_idx;// = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29};
 int next_cta_group_idx;
 int num_cta_groups;
@@ -736,14 +738,31 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_custom_cta_scheduling),
                          "Enable(1) or disable(0) custom CTA scheduling for ray tracing study. Default: 0",
                          "0");
-  option_parser_register(opp, "-cta_group_size", OPT_INT32,
-                         &(gpgpu_ctx->device_runtime->g_cta_group_size),
-                         "CTA group size for custom CTA scheduling. Default: 4",
-                         "4");
   option_parser_register(opp, "-interleaved_thread_to_pixel", OPT_BOOL,
                          &(gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel),
                          "Enable(1) or disable(0) CTA scheduling for ray tracing study. Interleaved thread-to-pixel mapping in stereo. Default: 0",
                          "0");
+  option_parser_register(opp, "-print_mem_transactions", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_mem_transactions),
+                         "Enable(1) or disable(0) printing the transactions vector in traceRay() function for all threads, in vulkan_ray_tracing.cc. Default: 0",
+                         "0");
+  option_parser_register(opp, "-print_cache_transactions", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_cache_transactions),
+                         "Enable(1) or disable(0) printing the RT cache accesses in shader.cc. Default: 0",
+                         "0");
+  option_parser_register(opp, "-print_cta_start_finish", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_cta_start_finish),
+                         "Enable(1) or disable(0) printing CTA start/finish cycles. Default: 0",
+                         "0");
+  option_parser_register(opp, "-print_rt_start_finish", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_rt_start_finish),
+                         "Enable(1) or disable(0) printing RT core arrive/complete cycles for all warps. Default: 0",
+                         "0");
+  option_parser_register(opp, "-print_rt_warp_latency_dist", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_rt_warp_latency_dist),
+                         "Enable(1) or disable(0) printing warp latency distribution in RT cores. Default: 0",
+                         "0");
+                         
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1358,7 +1377,23 @@ void gpgpu_sim::clear_executed_kernel_info() {
 }
 void gpgpu_sim::gpu_print_stat() {
   FILE *statfout = stdout;
-
+  if(m_config.gpgpu_ctx->device_runtime->g_print_cta_start_finish) {
+    for(auto it: cta_start_finish_cycles)
+      fprintf(statfout,"CTA: %d %lld %lld %d\n",it.first, it.second[0], it.second[1], it.second[2]);
+  }
+  if(m_config.gpgpu_ctx->device_runtime->g_print_rt_start_finish) {
+    for(auto it: rt_start_finish_cycles) {
+      for(int i = 0; i < it.second.size(); i+=2) {
+        fprintf(statfout,"RT: %d %lld %lld ",it.first, it.second[i], it.second[i+1]);
+          for (unsigned i=0; i<warp_statuses; i++) {
+            for (unsigned j=0; j<ray_statuses; j++) {
+              fprintf(statfout, "%d ", rt_warp_latency_dist[it.first][i/2][i*ray_statuses+j]);
+            }
+          }
+        fprintf(statfout,"\n");  
+      }
+    }
+  }
   std::string kernel_info_str = executed_kernel_info_string();
   fprintf(statfout, "%s", kernel_info_str.c_str());
 
@@ -1892,7 +1927,8 @@ void shader_core_ctx::issue_block2core(kernel_info_t &kernel) {
   // initialize the SIMT stacks and fetch hardware
   init_warps(free_cta_hw_id, start_thread, end_thread, ctaid, cta_size, kernel);
   m_n_active_cta++;
-  printf("Issued cta %d to sm %d at cycle: %llu\n", ctaid, m_sid, m_gpu->gpu_sim_cycle);
+  //printf("Issued cta %d to sm %d at cycle: %llu\n", ctaid, m_sid, m_gpu->gpu_sim_cycle);
+  cta_start_finish_cycles.emplace(ctaid,std::array<int,3>{m_gpu->gpu_sim_cycle,0,m_sid});
   shader_CTA_count_log(m_sid, 1);
   SHADER_DPRINTF(LIVENESS,
                  "GPGPU-Sim uArch: cta:%2u, start_tid:%4u, end_tid:%4u, "

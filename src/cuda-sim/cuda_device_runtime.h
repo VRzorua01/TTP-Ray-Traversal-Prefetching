@@ -48,8 +48,18 @@ class cuda_device_runtime {
   bool g_cdp_enabled;
   int g_max_sim_rt_kernels;
   bool g_custom_cta_scheduling;
-  int g_cta_group_size;
   bool g_interleaved_thread_to_pixel;
+  // for profiling
+  // print the transactions vector in traceRay() function for all threads, in vulkan_ray_tracing.cc
+  bool g_print_mem_transactions;
+  // print the cache accesses in shader.cc
+  bool g_print_cache_transactions;
+  // Print CTA start/finish cycles
+  bool g_print_cta_start_finish;
+  // Print rt core arrive/complete cycles for all warps
+  bool g_print_rt_start_finish;
+  // Print per-warp rt latency distribution info
+  bool g_print_rt_warp_latency_dist;
 
   // backward pointer
   class gpgpu_context* gpgpu_ctx;

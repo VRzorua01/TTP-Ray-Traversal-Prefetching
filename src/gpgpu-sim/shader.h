@@ -72,7 +72,8 @@
 #define WRITE_MASK_SIZE 8
 
 class gpgpu_context;
-
+extern std::map<int,std::vector<int>> rt_start_finish_cycles;
+extern std::map<int,std::vector<std::array<int,15>>> rt_warp_latency_dist;
 enum exec_unit_type_t {
   NONE = 0,
   SP = 1,
@@ -1292,10 +1293,6 @@ class rt_unit : public pipelined_simd_unit {
                 const shader_core_config *config,
                 shader_core_stats *stats,
                 unsigned sid, unsigned tpc);
-        ~rt_unit() { if(cacheAccesFile.is_open()) {
-                        cacheAccesFile.close(); 
-                      }
-                    }
                 
         virtual bool can_issue(const warp_inst_t &inst) const;
         virtual void active_lanes_in_pipeline();
@@ -1319,9 +1316,6 @@ class rt_unit : public pipelined_simd_unit {
         std::deque<std::pair<new_addr_type, new_addr_type>> prefetch_mem_access_q; // chunk addr, base addr
         
     protected:
-      static std::ofstream cacheAccesFile;
-      static std::string cacheAccessFileName;
-      static int cacheAccessIdx;
       void process_memory_response(mem_fetch* mf, warp_inst_t &pipe_reg);
       mem_fetch* process_memory_stores();
       mem_fetch* process_memory_chunks(warp_inst_t &inst);
@@ -2217,8 +2211,8 @@ class shader_core_ctx : public core_t {
     assert(k);
     m_kernel = k;
     //        k->inc_running();
-    printf("GPGPU-Sim uArch: Shader %d bind to kernel %u \'%s\'\n", m_sid,
-           m_kernel->get_uid(), m_kernel->name().c_str());
+    //printf("GPGPU-Sim uArch: Shader %d bind to kernel %u \'%s\'\n", m_sid,
+    //       m_kernel->get_uid(), m_kernel->name().c_str());
   }
 
   // accessors
