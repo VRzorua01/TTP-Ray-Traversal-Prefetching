@@ -3194,10 +3194,12 @@ void rt_unit::cycle() {
             assert(n_total_cycles >= 0);
             total_thread_cycles += n_total_cycles;
             m_stats->add_rt_latency_dist(it->second.get_latency_dist(i));
-            unsigned int* update = it->second.get_latency_dist(i);
-            for (unsigned i=0; i<warp_statuses; i++) {
-              for (unsigned j=0; j<ray_statuses; j++) {
-                rt_warp_latency_dist[ctaid].back()[i*ray_statuses+j] += update[i*ray_statuses + j];
+            if(m_config->gpgpu_ctx->device_runtime->g_print_rt_start_finish) {
+              unsigned int* update = it->second.get_latency_dist(i);
+              for (unsigned i=0; i<warp_statuses; i++) {
+                for (unsigned j=0; j<ray_statuses; j++) {
+                  rt_warp_latency_dist[ctaid].back()[i*ray_statuses+j] += update[i*ray_statuses + j];
+                }
               }
             }
           }
