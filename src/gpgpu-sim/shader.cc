@@ -6063,7 +6063,9 @@ void simt_core_cluster::icnt_cycle() {
       // data response
       if (!m_core[cid]->ldst_unit_response_buffer_full()) {
         m_response_fifo.pop_front();
-        m_memory_stats->memlatstat_read_done(mf);
+        // Increment stats for demand reads only
+        if(!mf->is_prefetched())
+          m_memory_stats->memlatstat_read_done(mf);
         m_core[cid]->accept_ldst_unit_response(mf);
       }
     }
