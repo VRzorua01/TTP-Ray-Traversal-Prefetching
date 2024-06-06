@@ -916,12 +916,12 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                     }
                     else
                     {
-                        /*if(next_node_addr == NULL) {
+                        if(next_node_addr == NULL) {
                             next_node_addr = child_addr; // TODO: sort by thit
                             assert(tree_level_map.find(node_addr) != tree_level_map.end());
                             tree_level_map[child_addr] = tree_level_map[node_addr] + 1;
                         }
-                        else */{
+                        else {
                             stack.push_back(StackEntry(child_addr, true, false, device_offset));
                             push_ts_trend(stack);
                             assert(tree_level_map.find(node_addr) != tree_level_map.end());
@@ -1114,12 +1114,12 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                             }
                             else
                             {
-                                /*if(next_node_addr == 0) {
+                                if(next_node_addr == 0) {
                                     next_node_addr = child_addr; // TODO: sort by thit
                                     assert(tree_level_map.find(node_addr) != tree_level_map.end());
                                     tree_level_map[child_addr] = tree_level_map[node_addr] + 1;
                                 }
-                                else */{
+                                else {
                                     stack.push_back(StackEntry(child_addr, false, false, device_offset));
                                     push_ts_trend(stack);
                                     assert(tree_level_map.find(node_addr) != tree_level_map.end());
