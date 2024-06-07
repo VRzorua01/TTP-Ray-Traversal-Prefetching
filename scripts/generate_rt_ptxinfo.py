@@ -36,7 +36,7 @@ import sys
 import subprocess
 
 inputfile = sys.argv[1]
-
+outdir = os.path.dirname(inputfile)
 proc = subprocess.Popen(["ptxas " + inputfile], stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
 stdout, stderr = proc.communicate()
 #print("program output:")
@@ -78,7 +78,7 @@ unknown_symbols = list(set(unknown_symbols)) # removes duplicates
 
 
 f = open(inputfile, 'r')
-tempoutput = open("temp_ptxas_shader.ptx", 'w')
+tempoutput = open(f"{outdir}/temp_ptxas_shader.ptx", 'w')
 
 # Create the symbol table
 symbol_table = {}
@@ -248,12 +248,12 @@ tempoutput.close()
 
 # Run PTXAS on the tempoutput and get ptxinfo then delete the tempoutput
 fout = open(inputfile+"info", 'w')
-proc = subprocess.Popen(["ptxas -v -m 32 " + "temp_ptxas_shader.ptx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
+proc = subprocess.Popen(["ptxas -v -m 32 " + f"{outdir}/temp_ptxas_shader.ptx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
 stdout, stderr = proc.communicate()
 lines = str(stderr, 'utf-8').splitlines()
 for l in lines:
     print(l)
     fout.writelines(l+"\n")
 
-os.system("rm -rf temp_ptxas_shader.ptx")
-os.system("rm -rf elf.o")
+#os.system(f"rm -rf f{outdir}/temp_ptxas_shader.ptx")
+#os.system(f"rm -rf f{outdir}/elf.o")
