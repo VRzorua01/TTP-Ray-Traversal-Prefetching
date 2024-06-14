@@ -441,8 +441,6 @@ void VulkanRayTracing::init(uint32_t launch_width, uint32_t launch_height)
 
 bool debugTraversal = false;
 bool hasOpenedDebugTraversal = false;
-std::ofstream memAccesFile;
-std::string memAccessFileName;
 int accessIdx = 0;
 bool hasWritten = false;
 bool found_AS = false;
@@ -451,7 +449,7 @@ int node_parent_map_size = 0;
 std::ofstream node_parent_map_file;
 std::string node_parent_map_file_name;
 VkAccelerationStructureKHR topLevelAS_first = NULL;
-
+std::vector<MemAccessType> memAccessVector = {};
 bool debugPrefetcher = false;
 bool debugTransactions = false;
 bool debugClosestHits = false;
@@ -1428,32 +1426,12 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         RT_DPRINTF("\ttransaction %d, address %p, size %d\n", t.type, t.address, t.size);
     }
     if(ctx->device_runtime->g_print_mem_transactions) {
-        if(!hasWritten) {
-            auto now = std::chrono::system_clock::now();
-            auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-            memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
-            std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
-            memAccesFile.open(memAccessFileName, std::ofstream::out);
-            memAccesFile << "idx,tid,address,size,type,ray_orig_x,ray_orig_y,ray_orig_z,ray_dir_x,ray_dir_y,ray_dir_z\n";
-            hasWritten = true;
-        }
-        else
-            memAccesFile.open(memAccessFileName, std::ofstream::out | std::ofstream::app);
-
         unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
         unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
         unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
-
         for (auto t : transactions) {
-            memAccesFile << accessIdx << "," 
-                        << tid << ","
-                        << std::hex << t.address << "," << std::dec << t.size << "," 
-                        << static_cast<int>(t.type) << ","
-                        << ray.get_origin().x << "," << ray.get_origin().y << "," << ray.get_origin().z << ","
-                        << ray.get_direction().x << "," << ray.get_direction().y << "," << ray.get_direction().z << std::endl;
+            memAccessVector.push_back({tid,t.address,t.size,static_cast<int>(t.type)});
         }
-        accessIdx++;
-        memAccesFile.close();
     }
     // if(node_parent_map_size < node_parent_map.size()) {
     //     if(node_parent_map_size == 0) {

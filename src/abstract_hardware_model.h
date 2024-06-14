@@ -225,7 +225,14 @@ enum rt_ray_status {
 #include <list>
 #include <map>
 #include <vector>
-
+#include <chrono>
+struct MemAccessType {
+    int tid;
+    void* address;
+    int size; 
+    int type;
+};
+extern std::vector<MemAccessType> memAccessVector;
 #if !defined(__VECTOR_TYPES_H__)
 #include "vector_types.h"
 #endif

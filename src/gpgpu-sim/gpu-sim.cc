@@ -1394,6 +1394,24 @@ void gpgpu_sim::gpu_print_stat() {
       }
     }
   }
+  if(m_config.gpgpu_ctx->device_runtime->g_print_mem_transactions) {
+    std::ofstream memAccesFile;
+    std::string memAccessFileName;    
+    auto now = std::chrono::system_clock::now();
+    auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+    memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
+    std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
+    memAccesFile.open(memAccessFileName, std::ofstream::out);
+    memAccesFile << "idx,tid,address,size,type\n";
+    int accessIdx = 0;
+    for(auto it: memAccessVector) {
+      memAccesFile << accessIdx << "," 
+                  << it.tid << ","
+                  << std::hex << it.address << "," << std::dec << it.size << "," 
+                  << it.type << "\n";
+    }
+    memAccesFile.close();
+  }
   std::string kernel_info_str = executed_kernel_info_string();
   fprintf(statfout, "%s", kernel_info_str.c_str());
 
