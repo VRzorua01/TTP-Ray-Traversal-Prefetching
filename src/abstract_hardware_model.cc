@@ -942,13 +942,13 @@ void warp_inst_t::set_rt_mem_transactions(unsigned int tid, std::vector<MemoryTr
     if (it->is_prefetch_load)
     {
       //m_per_scalar_thread[tid].RT_prefetches.push_back(mem_record);
-      //if (!addressExists(unique_prefetches_per_warp, (new_addr_type)it->address))
+      if (!addressExists(unique_prefetches_per_warp, (new_addr_type)it->address))
       {
         m_per_scalar_thread[tid].RT_mem_accesses.push_back(mem_record);
-        //unique_prefetches_per_warp.push_back(mem_record);
-        //if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
       }
     }
+    unique_prefetches_per_warp.push_back(mem_record);
+    if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
   }
 
   //unique_prefetches_per_warp.clear();
