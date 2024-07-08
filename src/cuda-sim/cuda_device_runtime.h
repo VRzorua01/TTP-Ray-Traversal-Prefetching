@@ -60,6 +60,8 @@ class cuda_device_runtime {
   bool g_print_rt_start_finish;
   // Print per-warp rt latency distribution info
   bool g_print_rt_warp_latency_dist;
+  // custom cta scheduling algorithm
+  int g_custom_cta_scheduling_algorithm;
 
   // backward pointer
   class gpgpu_context* gpgpu_ctx;

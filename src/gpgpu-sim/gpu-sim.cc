@@ -762,10 +762,64 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_print_rt_warp_latency_dist),
                          "Enable(1) or disable(0) printing warp latency distribution in RT cores. Default: 0",
                          "0");
+  option_parser_register(opp, "-custom_cta_scheduling_algorithm", OPT_INT32,
+                         &(gpgpu_ctx->device_runtime->g_custom_cta_scheduling_algorithm),
+                         "Choose the custom cta scheduling algorithm. (0) for vertical group, (1) for balanced group scheduler, (2) for slow group scheduler. Default: 0",
+                         "0");                         
                          
 }
 
 /////////////////////////////////////////////////////////////////////////////
+
+void read_cta_groups(int alg, int mapping) {
+  int scene_idx, shader_type;
+  FILE *pFile;
+  char file_name[80];
+  snprintf(file_name, sizeof(file_name), "%d_cmdline_args", (int)getpid());
+  pFile = fopen(file_name,"r");
+  fscanf(pFile, "%d %d", &scene_idx, &shader_type);
+  printf("Read command line arguments (%d, %d) from %s\n", scene_idx, shader_type, file_name);
+  fclose(pFile);
+  // Read the appropriate cta group and put it in static_cta_schedule
+  std::ifstream cta_file;
+  if(alg == 0) {
+    cta_file = mapping ? std::ifstream("cta_groups/vertical_group_interleaved.txt") :
+                         std::ifstream("cta_groups/vertical_group.txt");
+  }
+  else if(alg == 1) {
+    cta_file = std::ifstream("cta_groups/balanced/"+std::to_string(scene_idx)+"_"+std::to_string(shader_type)+".txt");
+  }
+  else {
+    assert(alg == 2);
+    cta_file = std::ifstream("cta_groups/slow/"+std::to_string(scene_idx)+"_"+std::to_string(shader_type)+".txt");
+  }
+  if (!cta_file) {
+    std::cerr << "Could not open the cta group file!" << std::endl;  
+    abort();
+  }
+
+  std::string line;
+  while (std::getline(cta_file, line)) {
+    if(line.empty())
+      continue;
+    std::vector<int> lineData;
+    std::istringstream iss(line);
+    std::string number;
+    while (std::getline(iss, number, ',')) {
+      lineData.push_back(std::stoi(number));
+    }
+    static_cta_schedule.push_back(lineData);
+  }
+  for (int i = 0; i < static_cta_schedule.size(); i++)
+  {
+    for (int j = 0; j < static_cta_schedule[i].size(); j++)
+    {
+      printf("%d ",static_cta_schedule[i][j]);
+    }
+    printf("\n");
+  }
+  cta_file.close();
+}
 
 void increment_x_then_y_then_z(dim3 &i, const dim3 &bound) {
   i.x++;
@@ -919,7 +973,9 @@ void exec_gpgpu_sim::createSIMTCluster() {
   next_cta_group_idx = m_shader_config->n_simt_clusters;
   for (int i = 0; i < m_shader_config->n_simt_clusters; i++)
     cta_group_idx.push_back(i);
-  static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1 : cta_groups4_4096;
+  read_cta_groups(gpgpu_ctx->device_runtime->g_custom_cta_scheduling_algorithm, gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel);
+  std::cout << "size is: " << static_cta_schedule.size() << std::endl;
+  //static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1 : cta_groups4_4096;
   num_cta_groups = static_cta_schedule.size();
   m_cluster = new simt_core_cluster *[m_shader_config->n_simt_clusters];
   for (unsigned i = 0; i < m_shader_config->n_simt_clusters; i++)
