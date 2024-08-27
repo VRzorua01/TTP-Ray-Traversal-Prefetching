@@ -231,8 +231,10 @@ struct MemAccessType {
     void* address;
     int size; 
     int type;
+    std::array<void*,6> child_addresses;
 };
 extern std::vector<MemAccessType> memAccessVector;
+extern std::vector<int> chit_invoke_counters;
 #if !defined(__VECTOR_TYPES_H__)
 #include "vector_types.h"
 #endif
@@ -265,12 +267,13 @@ typedef struct ImageMemoryTransactionRecord {
 } ImageMemoryTransactionRecord;
 
 typedef struct MemoryTransactionRecord {
-    MemoryTransactionRecord(void* address, uint32_t size, TransactionType type, bool is_prefetch_load=false)
-    : address(address), size(size), type(type), is_prefetch_load(is_prefetch_load) {}
+    MemoryTransactionRecord(void* address, uint32_t size, TransactionType type, bool is_prefetch_load=false, std::array<void*,6> child_addresses = std::array<void*,6>{nullptr,nullptr,nullptr,nullptr,nullptr,nullptr})
+    : address(address), size(size), type(type), child_addresses(child_addresses), is_prefetch_load(is_prefetch_load) {}
     void* address;
     uint32_t size;
     TransactionType type;
     bool is_prefetch_load;
+    std::array<void*,6> child_addresses;
 } MemoryTransactionRecord;
 
 typedef struct MemoryStoreTransactionRecord {

@@ -771,7 +771,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
     //uint8_t* topLevelASAddr = get_anv_accel_address((VkAccelerationStructureKHR)_topLevelAS);
     GEN_RT_BVH topBVH; //TODO: test hit with world before traversal
     GEN_RT_BVH_unpack(&topBVH, (uint8_t*)_topLevelAS);
-    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)_topLevelAS + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE));
+    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)_topLevelAS + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE, false, std::array<void*,6>{(uint8_t*)((uint64_t)_topLevelAS + topBVH.RootNodeOffset+device_offset),nullptr,nullptr,nullptr,nullptr,nullptr}));
     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_STRUCTURE)]++;
     // root has no parents
     node_parent_map[(uint64_t)_topLevelAS + device_offset] = 0;
@@ -813,13 +813,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         }
     }
 
-    for(auto t: stack) {
-        assert(t.topLevel);
-        uint8_t *addr = t.addr;
-        if(node_parent_map.find((uint64_t)addr + device_offset) != node_parent_map.end())
-            assert(node_parent_map[(uint64_t)addr + device_offset] == (uint64_t)_topLevelAS + device_offset);
-        else
-            node_parent_map[(uint64_t)addr + device_offset] = (uint64_t)_topLevelAS + device_offset;
+    if(ctx->device_runtime->g_print_node_parent_map) {
+        for(auto t: stack) {
+            assert(t.topLevel);
+            uint8_t *addr = t.addr;
+            if(node_parent_map.find((uint64_t)addr + device_offset) != node_parent_map.end())
+                assert(node_parent_map[(uint64_t)addr + device_offset] == (uint64_t)_topLevelAS + device_offset);
+            else
+                node_parent_map[(uint64_t)addr + device_offset] = (uint64_t)_topLevelAS + device_offset;
+        }
     }
 
     while (!stack.empty())
@@ -848,7 +850,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             next_node_addr = NULL;
             struct GEN_RT_BVH_INTERNAL_NODE node;
             GEN_RT_BVH_INTERNAL_NODE_unpack(&node, node_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE));
+            std::array<void*,6> child_addrs = {nullptr};
+            uint8_t *child_addr = node_addr + (node.ChildOffset * 64);
+            for(int i =0; i<6; i++) {
+                if(node.ChildSize[i] > 0) {
+                    child_addrs[i] = (child_addr + device_offset);
+                }
+                child_addr += node.ChildSize[i] * 64;
+            }
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, false,child_addrs));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INTERNAL_NODE)]++;
             total_nodes_accessed++;
 
@@ -890,13 +900,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                     child_hit[i] = false;
             }
 
-            uint8_t *child_addr = node_addr + (node.ChildOffset * 64);
+            child_addr = node_addr + (node.ChildOffset * 64);
             for(int i = 0; i < 6; i++)
             {
-                // if(node_parent_map.find((uint64_t)child_addr + device_offset) != node_parent_map.end())
-                //     assert(node_parent_map[(uint64_t)child_addr + device_offset] == (uint64_t)node_addr + device_offset);
-                // else
-                //     node_parent_map[(uint64_t)child_addr + device_offset] = (uint64_t)node_addr + device_offset;
+                if(ctx->device_runtime->g_print_node_parent_map && node.ChildSize[i] > 0) {
+                    if(node_parent_map.find((uint64_t)child_addr + device_offset) != node_parent_map.end())
+                        assert(node_parent_map[(uint64_t)child_addr + device_offset] == (uint64_t)node_addr + device_offset);
+                    else
+                        node_parent_map[(uint64_t)child_addr + device_offset] = (uint64_t)node_addr + device_offset;
+                }
 
                 if(child_hit[i])
                 {
@@ -959,7 +971,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
 
             GEN_RT_BVH_INSTANCE_LEAF instanceLeaf;
             GEN_RT_BVH_INSTANCE_LEAF_unpack(&instanceLeaf, leaf_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF,false,std::array<void*,6>{(uint8_t*)((uint8_t *)(leaf_addr + instanceLeaf.BVHAddress) + (uint64_t)blas_addr_map[(void*)(uint8_t *)(leaf_addr + instanceLeaf.BVHAddress)] - (uint64_t)(uint8_t *)(leaf_addr + instanceLeaf.BVHAddress)),nullptr,nullptr,nullptr,nullptr,nullptr}));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INSTANCE_LEAF)]++;
             total_nodes_accessed++;
 
@@ -983,13 +995,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             assert(blas_addr_map.find((void*)botLevelRootAddr) != blas_addr_map.end());
             device_offset = (uint64_t)blas_addr_map[(void*)botLevelRootAddr] - (uint64_t)botLevelRootAddr;
 
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)(botLevelRootAddr + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)(botLevelRootAddr + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE,false,std::array<void*,6>{(uint8_t *)((uint64_t)leaf_addr + instanceLeaf.BVHAddress) + botLevelASAddr.RootNodeOffset+device_offset,nullptr,nullptr,nullptr,nullptr,nullptr}));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_STRUCTURE)]++;
             
-            // if(node_parent_map.find((uint64_t)botLevelRootAddr + device_offset) != node_parent_map.end())
-            //     assert(node_parent_map[(uint64_t)botLevelRootAddr + device_offset] == (uint64_t)leaf_addr + (uint64_t)tlas_addr - (uint64_t)_topLevelAS);
-            // else
-            //     node_parent_map[(uint64_t)botLevelRootAddr + device_offset] = (uint64_t)leaf_addr + (uint64_t)tlas_addr - (uint64_t)_topLevelAS;
+            if(ctx->device_runtime->g_print_node_parent_map) {
+                if(node_parent_map.find((uint64_t)botLevelRootAddr + device_offset) != node_parent_map.end())
+                    assert(node_parent_map[(uint64_t)botLevelRootAddr + device_offset] == (uint64_t)leaf_addr + (uint64_t)tlas_addr - (uint64_t)_topLevelAS);
+                else
+                    node_parent_map[(uint64_t)botLevelRootAddr + device_offset] = (uint64_t)leaf_addr + (uint64_t)tlas_addr - (uint64_t)_topLevelAS;
+            }
 
             if (debugTraversal)
             {
@@ -1006,11 +1020,12 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
 
             float worldToObject_tMultiplier;
             Ray objectRay = make_transformed_ray(ray, worldToObjectMatrix, &worldToObject_tMultiplier);
-
-            // if(node_parent_map.find((uint64_t)leaf_addr + instanceLeaf.BVHAddress + botLevelASAddr.RootNodeOffset+device_offset) != node_parent_map.end())
-            //     assert(node_parent_map[(uint64_t)leaf_addr + instanceLeaf.BVHAddress + botLevelASAddr.RootNodeOffset+device_offset] == (uint64_t)botLevelRootAddr + device_offset);
-            // else
-            //     node_parent_map[(uint64_t)leaf_addr + instanceLeaf.BVHAddress + botLevelASAddr.RootNodeOffset+device_offset] = (uint64_t)botLevelRootAddr + device_offset;
+            if(ctx->device_runtime->g_print_node_parent_map) {
+                if(node_parent_map.find((uint64_t)leaf_addr + instanceLeaf.BVHAddress + botLevelASAddr.RootNodeOffset+device_offset) != node_parent_map.end())
+                    assert(node_parent_map[(uint64_t)leaf_addr + instanceLeaf.BVHAddress + botLevelASAddr.RootNodeOffset+device_offset] == (uint64_t)botLevelRootAddr + device_offset);
+                else
+                    node_parent_map[(uint64_t)leaf_addr + instanceLeaf.BVHAddress + botLevelASAddr.RootNodeOffset+device_offset] = (uint64_t)botLevelRootAddr + device_offset;
+            }
 
             botLevelRootAddr = ((uint8_t *)((uint64_t)leaf_addr + instanceLeaf.BVHAddress)) + botLevelASAddr.RootNodeOffset;
             stack.push_back(StackEntry(botLevelRootAddr, false, false, device_offset));
@@ -1047,7 +1062,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
 
                     struct GEN_RT_BVH_INTERNAL_NODE node;
                     GEN_RT_BVH_INTERNAL_NODE_unpack(&node, node_addr);
-                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE));
+                    std::array<void*,6> child_addrs = {nullptr};
+                    uint8_t *child_addr = node_addr + (node.ChildOffset * 64);
+                    for(int i =0; i<6; i++) {
+                        if(node.ChildSize[i] > 0) {
+                            child_addrs[i] = (child_addr + device_offset);
+                        }
+                        child_addr += node.ChildSize[i] * 64;
+                    }                    
+                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE,false,child_addrs));
                     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INTERNAL_NODE)]++;
                     total_nodes_accessed++;
 
@@ -1088,16 +1111,17 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                             child_hit[i] = false;
                     }
 
-                    uint8_t *child_addr = node_addr + (node.ChildOffset * 64);
+                    child_addr = node_addr + (node.ChildOffset * 64);
                     for(int i = 0; i < 6; i++)
                     {
+                        if(ctx->device_runtime->g_print_node_parent_map && node.ChildSize[i] > 0) {
+                            if(node_parent_map.find((uint64_t)child_addr + device_offset) != node_parent_map.end()) 
+                                assert(node_parent_map[(uint64_t)child_addr + device_offset] == (uint64_t)node_addr + device_offset);
+                            else
+                                node_parent_map[(uint64_t)child_addr + device_offset] = (uint64_t)node_addr + device_offset;
+                        }                        
                         if(child_hit[i])
                         {
-                            // if(node_parent_map.find((uint64_t)child_addr + device_offset) != node_parent_map.end()) 
-                            //     assert(node_parent_map[(uint64_t)child_addr + device_offset] == (uint64_t)node_addr + device_offset);
-                            // else
-                            //     node_parent_map[(uint64_t)child_addr + device_offset] = (uint64_t)node_addr + device_offset;
-
                             if (debugTraversal)
                             {
                                 traversalFile << "add child node " << (void *)child_addr << ", child number " << i << ", type " << node.ChildType[i] << ", to stack" << std::endl;
@@ -1430,24 +1454,26 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
         unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
         for (auto t : transactions) {
-            memAccessVector.push_back({tid,t.address,t.size,static_cast<int>(t.type)});
+            memAccessVector.push_back({tid,t.address,t.size,static_cast<int>(t.type),t.child_addresses});
         }
     }
-    // if(node_parent_map_size < node_parent_map.size()) {
-    //     if(node_parent_map_size == 0) {
-    //         auto now = std::chrono::system_clock::now();
-    //         auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-    //         node_parent_map_file_name = "node_parent_map_"+std::to_string(UTC)+".txt";
-    //         std::cout << "Writing node_parent_map to file " << node_parent_map_file_name << std::endl;
-    //     }
-    //     node_parent_map_file.open(node_parent_map_file_name, std::ofstream::out);
+    if(ctx->device_runtime->g_print_node_parent_map) {
+        if(node_parent_map_size < node_parent_map.size()) {
+            if(node_parent_map_size == 0) {
+                auto now = std::chrono::system_clock::now();
+                auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+                node_parent_map_file_name = "node_parent_map_"+std::to_string(UTC)+".txt";
+                std::cout << "Writing node_parent_map to file " << node_parent_map_file_name << std::endl;
+            }
+            node_parent_map_file.open(node_parent_map_file_name, std::ofstream::out);
 
-    //     for(auto t : node_parent_map)
-    //         node_parent_map_file << std::hex << t.first << "," << t.second << "\n";
-    //     node_parent_map_file.flush();
-    //     node_parent_map_size = node_parent_map.size();
-    //     node_parent_map_file.close();
-    // }   
+            for(auto t : node_parent_map)
+                node_parent_map_file << std::hex << t.first << "," << t.second << "\n";
+            node_parent_map_file.flush();
+            node_parent_map_size = node_parent_map.size();
+            node_parent_map_file.close();
+        }
+    }
 }
 
 void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
@@ -2522,7 +2548,7 @@ uint32_t VulkanRayTracing::registerShaders(char * shaderPath, gl_shader_stage sh
 
     if(use_default_ptxinfo) {
         std::cout << "Using the default ptxinfo file...\n";
-        char *default_ptxinfo_filename = "/home/root/vulkan-sim-root/vulkan-sim/scripts/MESA_SHADER_RAYGEN_0.ptxinfo";
+        char *default_ptxinfo_filename = "/mnt/vulkan-sim-root/vulkan-sim/scripts/MESA_SHADER_RAYGEN_0.ptxinfo";
         snprintf(ptxinfo_filename, sizeof(ptxinfo_filename), "%s", default_ptxinfo_filename);        
     }
 
@@ -2571,7 +2597,7 @@ void VulkanRayTracing::invoke_gpgpusim()
 // int CmdTraceRaysKHRID = 0;
 
 const bool writeImageBinary = true;
-
+std::vector<int> chit_invoke_counters = {};
 void VulkanRayTracing::vkCmdTraceRaysKHR(
                       void *raygen_sbt,
                       void *miss_sbt,
@@ -2706,6 +2732,7 @@ void VulkanRayTracing::vkCmdTraceRaysKHR(
             gridDim.x++;
     }
     printf("gpgpusim: launch dimensions %d x %d x %d\n", gridDim.x, gridDim.y, gridDim.z);
+    chit_invoke_counters.resize(gridDim.x*gridDim.y*gridDim.z,0);
 
     gpgpu_ptx_sim_arg_list_t args;
     // kernel_info_t *grid = ctx->api->gpgpu_cuda_ptx_sim_init_grid(
@@ -2780,6 +2807,14 @@ void VulkanRayTracing::callMissShader(const ptx_instruction *pI, ptx_thread_info
 }
 
 void VulkanRayTracing::callClosestHitShader(const ptx_instruction *pI, ptx_thread_info *thread) {
+    //printf("ctaid: %d,%d,%d\n", thread->get_ctaid().x,thread->get_ctaid().y,thread->get_ctaid().z);
+    auto ctaid3 = thread->get_ctaid();
+    auto ctadim3 = thread->get_nctaid();
+    int ctaid = ctaid3.x + ctaid3.y*ctadim3.x + ctaid3.z*(ctadim3.x*ctadim3.y);
+    if(ctaid+1 > chit_invoke_counters.size())
+        chit_invoke_counters.resize(ctaid,0);
+    chit_invoke_counters[ctaid]++;
+    
     gpgpu_context *ctx;
     ctx = GPGPU_Context();
     CUctx_st *context = GPGPUSim_Context(ctx);

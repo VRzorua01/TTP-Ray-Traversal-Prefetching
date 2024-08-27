@@ -62,6 +62,10 @@ class cuda_device_runtime {
   bool g_print_rt_warp_latency_dist;
   // custom cta scheduling algorithm
   int g_custom_cta_scheduling_algorithm;
+  // closest-hit shader limit study for loads
+  bool g_chit_limit_study;
+  // print node parent map for rt
+  bool g_print_node_parent_map;
 
   // backward pointer
   class gpgpu_context* gpgpu_ctx;

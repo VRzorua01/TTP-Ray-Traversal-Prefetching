@@ -134,6 +134,8 @@ class mem_fetch {
   // Prefetcher Addition //
   void set_prefetch_flag() { m_prefetched=true; }
   bool is_prefetched() { return m_prefetched; }
+  void set_cache_req_stat(int status) { cache_req_status = status;}
+  int get_cache_req_stat() {return cache_req_status;}
 
   mem_fetch *get_original_mf() { return original_mf; }
   mem_fetch *get_original_wr_mf() { return original_wr_mf; }
@@ -182,7 +184,8 @@ class mem_fetch {
 
   // Prefetcher Addition //
   bool m_prefetched;
-
+  // Hit, miss etc.
+  int cache_req_status;
   mem_fetch
       *original_mf;  // this pointer is set up when a request is divided into
                      // sector requests at L2 cache (if the req size > L2 sector

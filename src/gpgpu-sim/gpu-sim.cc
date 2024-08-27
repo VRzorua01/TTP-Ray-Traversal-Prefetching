@@ -766,7 +766,14 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_custom_cta_scheduling_algorithm),
                          "Choose the custom cta scheduling algorithm. (0) for vertical group, (1) for balanced group scheduler, (2) for slow group scheduler. Default: 0",
                          "0");                         
-                         
+  option_parser_register(opp, "-chit_limit_study", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_chit_limit_study),
+                         "Enable(1) or disable(0) closest-hit shader limit study. If enabled, all loads in chit shader hit in L1 cache. Default: 0",
+                         "0");
+  option_parser_register(opp, "-print_node_parent_map", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_node_parent_map),
+                         "Enable(1) or disable(0) printing node parent map of the BVH tree for ray tracing. Default: 0",
+                         "0");                         
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1451,22 +1458,25 @@ void gpgpu_sim::gpu_print_stat() {
     }
   }
   if(m_config.gpgpu_ctx->device_runtime->g_print_mem_transactions) {
-    std::ofstream memAccesFile;
+    std::ofstream memAccessFile;
     std::string memAccessFileName;    
     auto now = std::chrono::system_clock::now();
     auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
     memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
     std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
-    memAccesFile.open(memAccessFileName, std::ofstream::out);
-    memAccesFile << "idx,tid,address,size,type\n";
+    memAccessFile.open(memAccessFileName, std::ofstream::out);
+    memAccessFile << "idx,tid,address,size,type\n";
     int accessIdx = 0;
     for(auto it: memAccessVector) {
-      memAccesFile << accessIdx << "," 
+      memAccessFile << accessIdx << "," 
                   << it.tid << ","
-                  << std::hex << it.address << "," << std::dec << it.size << "," 
-                  << it.type << "\n";
+                  << std::hex << it.address << "," << std::dec << it.size << ",";
+      for(auto it2: it.child_addresses)
+        if(it2 != nullptr)
+          memAccessFile << std::hex << it2 << ",";
+      memAccessFile << it.type << "\n";
     }
-    memAccesFile.close();
+    memAccessFile.close();
   }
   std::string kernel_info_str = executed_kernel_info_string();
   fprintf(statfout, "%s", kernel_info_str.c_str());

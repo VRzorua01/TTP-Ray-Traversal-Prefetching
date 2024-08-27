@@ -2417,29 +2417,29 @@ void ldst_unit::L1_latency_queue_cycle() {
     if ((l1_latency_queue[j][0]) != NULL) {
       mem_fetch *mf_next = l1_latency_queue[j][0];
       std::list<cache_event> events;
-      enum cache_request_status status =
-          m_L1D->access(mf_next->get_addr(), mf_next,
+      enum cache_request_status status;
+      auto ptx_inst = m_config->gpgpu_ctx->pc_to_instruction(mf_next->get_inst().pc);
+      if(m_config->gpgpu_ctx->device_runtime->g_chit_limit_study &&
+         !mf_next->get_is_write() && 
+         ptx_inst->source_file_str().find("CLOSEST") != std::string::npos) {
+        // closest-hit loads always hit (limit study)
+        status = cache_request_status::HIT;
+      }
+      else 
+        status = m_L1D->access(mf_next->get_addr(), mf_next,
                         m_core->get_gpu()->gpu_sim_cycle +
                             m_core->get_gpu()->gpu_tot_sim_cycle,
                         events);
-      if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
-        if(!L1CacheAccesFile.is_open()) {
-            std::time_t raw_time = std::time(0);
-            struct tm *time_info;
-            char time_buf[30];
-            time_info = localtime(&raw_time);
-            strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
-            std::string time_offset(time_buf);
-            L1CacheAccessFileName = "L1CacheAccessFile_"+time_offset+".csv";
-            std::cout << "Writing L1 cache access to file " << L1CacheAccessFileName << std::endl;
-            L1CacheAccesFile.open(L1CacheAccessFileName,std::ofstream::out);
-            L1CacheAccesFile << "idx,kernel_ctaid,dynamic_warpid,address,cycle,status\n";
-        }
+    if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
+      if(status != MISS) {
+        assert(L1CacheAccesFile.is_open());       
         auto inst = mf_next->get_inst();
-        L1CacheAccesFile << L1CacheAccessIdx << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << "," << inst.dynamic_warp_id() << "," << std::hex << mf_next->get_addr() << "," << std::dec 
-                      << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << status << "\n";
-        L1CacheAccessIdx++;
-      }  
+        auto ptx_inst = m_config->gpgpu_ctx->pc_to_instruction(inst.pc);
+        L1CacheAccesFile << ptx_inst->source_file_str() << "," << ptx_inst->source_line() << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << ","
+                         << chit_invoke_counters[m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id()] << "," << inst.dynamic_warp_id() << "," << std::hex << mf_next->get_addr() << "," << std::dec 
+                         << mf_next->get_timestamp() << "," << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << status << "\n";
+      }
+    }      
       bool write_sent = was_write_sent(events);
       bool read_sent = was_read_sent(events);
 
@@ -3026,6 +3026,24 @@ void rt_unit::cycle() {
     mf->set_status(IN_SHADER_FETCHED,
                   m_core->get_gpu()->gpu_sim_cycle +
                   m_core->get_gpu()->gpu_tot_sim_cycle);
+    if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
+      if(!rtCacheAccesFile.is_open()) {
+          std::time_t raw_time = std::time(0);
+          struct tm *time_info;
+          char time_buf[30];
+          time_info = localtime(&raw_time);
+          strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
+          std::string time_offset(time_buf);
+          rtCacheAccessFileName = "rtCacheAccessFile_"+time_offset+".csv";
+          std::cout << "Writing RT cache access to file " << rtCacheAccessFileName << std::endl;
+          rtCacheAccesFile.open(rtCacheAccessFileName,std::ofstream::out);
+          rtCacheAccesFile << "idx,smid,kernel_ctaid,dynamic_warpid,address,req_cycle,ret_cycle,status\n";
+      }
+      rtCacheAccesFile << rtCacheAccessIdx << "," << m_sid << "," << m_core->get_shd_warps()[mf->get_wid()]->get_kernel_cta_id() << "," << mf->get_inst().dynamic_warp_id() << "," << std::hex << mf->get_addr() << "," << std::dec 
+                       << mf->get_timestamp() << "," << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << mf->get_cache_req_stat() << "\n";
+      rtCacheAccessIdx++;
+    }
+
 
     // Handle write ACKs
     if (mf->get_is_write()) {
@@ -3650,23 +3668,13 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
       m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle,
       events
     );
-
-    if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
-      if(!rtCacheAccesFile.is_open()) {
-          std::time_t raw_time = std::time(0);
-          struct tm *time_info;
-          char time_buf[30];
-          time_info = localtime(&raw_time);
-          strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
-          std::string time_offset(time_buf);
-          rtCacheAccessFileName = "rtCacheAccessFile_"+time_offset+".csv";
-          std::cout << "Writing RT cache access to file " << rtCacheAccessFileName << std::endl;
-          rtCacheAccesFile.open(rtCacheAccessFileName,std::ofstream::out);
-          rtCacheAccesFile << "idx,smid,kernel_ctaid,dynamic_warpid,address,cycle,status\n";
+    if(status != MISS) {
+      if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
+        assert(rtCacheAccesFile.is_open());
+        rtCacheAccesFile << rtCacheAccessIdx << "," << m_sid << "," << m_core->get_shd_warps()[mf->get_wid()]->get_kernel_cta_id() << "," << mf->get_inst().dynamic_warp_id() << "," << std::hex << mf->get_addr() << "," << std::dec 
+                        << mf->get_timestamp() << "," << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << status << "\n";
+        rtCacheAccessIdx++;
       }
-      rtCacheAccesFile << rtCacheAccessIdx << "," << m_sid << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << "," << inst.dynamic_warp_id() << "," << std::hex << mf->get_addr() << "," << std::dec 
-                    << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << status << "\n";
-      rtCacheAccessIdx++;
     }
   }
   
@@ -3675,6 +3683,7 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
 
   // Stalled
   if (status == RESERVATION_FAIL) {
+    mf->set_cache_req_stat(3);
     // If write, add back to write queue
     if (mf->get_is_write()) {
       mem_store_q.push_front(
@@ -3734,6 +3743,7 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
   }
   
   else if (status == HIT) {
+    mf->set_cache_req_stat(0);
     RT_DPRINTF("Shader %d: Cache hit for 0x%x (base 0x%x)\n", m_sid, mf->get_uncoalesced_addr(), mf->get_uncoalesced_base_addr());
     
     // Every cache hit is a returned cacheline
@@ -3768,6 +3778,7 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
     if (!mf->is_write()) delete mf;
     
   } else {
+    mf->set_cache_req_stat(2);
     assert(status == MISS);
   }
 }
@@ -3999,6 +4010,27 @@ void ldst_unit::writeback() {
             mem_fetch *mf = m_L1D->next_access();
             if (!mf->israytrace()) {
               m_next_wb = mf->get_inst();
+              if(!mf->get_is_write()) {
+                if(m_config->gpgpu_ctx->device_runtime->g_print_cache_transactions) {
+                  if(!L1CacheAccesFile.is_open()) {
+                      std::time_t raw_time = std::time(0);
+                      struct tm *time_info;
+                      char time_buf[30];
+                      time_info = localtime(&raw_time);
+                      strftime(time_buf, sizeof(time_buf), "%d-%m-%Y-%H-%M-%S", time_info);
+                      std::string time_offset(time_buf);
+                      L1CacheAccessFileName = "L1CacheAccessFile_"+time_offset+".csv";
+                      std::cout << "Writing L1 cache access to file " << L1CacheAccessFileName << std::endl;
+                      L1CacheAccesFile.open(L1CacheAccessFileName,std::ofstream::out);
+                      L1CacheAccesFile << "source_file,line,kernel_ctaid,chit_invoke_idx,dynamic_warpid,address,req_cycle,ret_cycle,status\n";
+                  }
+                  auto inst = mf->get_inst();
+                  auto ptx_inst = m_config->gpgpu_ctx->pc_to_instruction(inst.pc);
+                  L1CacheAccesFile << ptx_inst->source_file_str() << "," << ptx_inst->source_line() << "," << m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id() << ","
+                                  << chit_invoke_counters[m_core->get_shd_warps()[inst.get_warp_id()]->get_kernel_cta_id()] << "," << inst.dynamic_warp_id() << "," << std::hex << mf->get_addr() << "," << std::dec 
+                                  << mf->get_timestamp() << "," << m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle << "," << "2" << "\n";
+                }      
+              }              
               delete mf;
               serviced_client = next_client;
             }
