@@ -980,7 +980,8 @@ void exec_gpgpu_sim::createSIMTCluster() {
   next_cta_group_idx = m_shader_config->n_simt_clusters;
   for (int i = 0; i < m_shader_config->n_simt_clusters; i++)
     cta_group_idx.push_back(i);
-  read_cta_groups(gpgpu_ctx->device_runtime->g_custom_cta_scheduling_algorithm, gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel);
+  if(gpgpu_ctx->device_runtime->g_custom_cta_scheduling)
+    read_cta_groups(gpgpu_ctx->device_runtime->g_custom_cta_scheduling_algorithm, gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel);
   std::cout << "size is: " << static_cta_schedule.size() << std::endl;
   //static_cta_schedule = gpgpu_ctx->device_runtime->g_interleaved_thread_to_pixel == true ? cta_groups4_interleaved1 : cta_groups4_4096;
   num_cta_groups = static_cta_schedule.size();
