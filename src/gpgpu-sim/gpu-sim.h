@@ -382,6 +382,7 @@ class gpgpu_sim_config : public power_config,
 
   bool is_BFS_based_traversal() const { return BFS_based_traversal; }
   bool is_stack_trend_prefetch() const { return stack_trend_prefetch; }
+  int get_ttp_bfs_distance() const {return ttp_bfs_distance;}
 
  private:
   void init_clock_domains(void);
@@ -404,6 +405,7 @@ class gpgpu_sim_config : public power_config,
   // GPGPU-Sim timing model options
   bool BFS_based_traversal;
   bool stack_trend_prefetch;
+  int ttp_bfs_distance;
   bool gpu_intermittent_stats;
   int gpu_intermittent_stats_freq;
   unsigned long long gpu_max_cycle_opt;

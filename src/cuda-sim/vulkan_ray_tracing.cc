@@ -446,20 +446,23 @@ bool hasWritten = false;
 bool found_AS = false;
 std::map<uint64_t,uint64_t> node_parent_map;
 int node_parent_map_size = 0;
+std::ofstream traversal_trend_file;
+std::string traversal_trend_file_name="";
 std::ofstream node_parent_map_file;
 std::string node_parent_map_file_name;
 VkAccelerationStructureKHR topLevelAS_first = NULL;
-std::vector<MemAccessType> memAccessVector = {};
+//std::vector<MemAccessType> memAccessVector = {};
 bool debugPrefetcher = false;
 bool debugTransactions = false;
 bool debugClosestHits = false;
 bool debugEliminations = false;
 uint8_t stack_trend = 0;
+uint8_t stack_trend_unbound = 0;
 uint8_t num_of_prefetches = 0;
 void push_ts_trend (std::list<StackEntry> &stack)
 {
     if (stack_trend != 0) { stack_trend = 0; }
-
+    stack_trend_unbound = 0;
     if (debugPrefetcher)
     {
         FILE *statfout = fopen("prefetch_addresses.txt", "a");
@@ -479,7 +482,7 @@ void push_ts_trend (std::list<StackEntry> &stack)
 uint8_t pop_ts_trend(std::list<StackEntry> &stack, bool is_BFS_based_traversal)
 {
     uint8_t prefetches = 0;
-
+    stack_trend_unbound++;
     if (stack_trend != 3) { stack_trend++; }
 
     if (is_BFS_based_traversal)
@@ -561,22 +564,22 @@ void generate_prefetches(std::list<StackEntry> &stack, std::vector<MemoryTransac
                     // TLAS INTERNAL - BVH_INTERNAL_NODE
                     if (prefetch_topLevel == true && prefetch_leaf == false)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, 0, 0, true));
                     }
                     // BLAS INTERNAL - BVH_INTERNAL_NODE
                     else if (prefetch_topLevel == false && prefetch_leaf == false)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, 0, 0, true));
                     }
                     // TLAS LEAF - BVH_INSTANCE_LEAF
                     else if (prefetch_topLevel == true && prefetch_leaf == true)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF, 0, 0, true));
                     }
                     // BLAS LEAF - BVH_PRIMITIVE_LEAF_DESCRIPTOR
                     else if (prefetch_topLevel == false && prefetch_leaf == true)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR, 0, 0, true));
                     }
                 }
             }
@@ -585,11 +588,12 @@ void generate_prefetches(std::list<StackEntry> &stack, std::vector<MemoryTransac
     }
 }
 
-void generate_prefetches_BFS(std::list<StackEntry> &stack, std::vector<MemoryTransactionRecord>& transactions, uint8_t& num_of_prefetches)
+void generate_prefetches_BFS(std::list<StackEntry> &stack, std::vector<MemoryTransactionRecord>& transactions, uint8_t num_of_prefetches)
 {
+    uint8_t prefetches = num_of_prefetches;
     for (std::list<StackEntry>::iterator it = stack.begin(); it != stack.end(); ++it)
     {
-        if (num_of_prefetches > 0)
+        if (prefetches > 0)
         {
             uint8_t* prefetch_addr = it->addr;
             bool prefetch_topLevel = it->topLevel;
@@ -603,7 +607,7 @@ void generate_prefetches_BFS(std::list<StackEntry> &stack, std::vector<MemoryTra
                 if (debugPrefetcher)
                 {
                     FILE *statfout = fopen("prefetch_addresses.txt", "a");
-                    fprintf(statfout, "Prefetch: pos=%d, prefetch_addr=%p, prefetch_topLevel=%d, prefetch_leaf=%d, device_prefetch_addr=%p\n", num_of_prefetches, (void *)prefetch_addr, prefetch_topLevel, prefetch_leaf, (void *)device_prefetch_addr);
+                    fprintf(statfout, "Prefetch: pos=%d, prefetch_addr=%p, prefetch_topLevel=%d, prefetch_leaf=%d, device_prefetch_addr=%p\n", prefetches, (void *)prefetch_addr, prefetch_topLevel, prefetch_leaf, (void *)device_prefetch_addr);
                     fflush(statfout);
                     fclose(statfout);
                 }
@@ -619,26 +623,26 @@ void generate_prefetches_BFS(std::list<StackEntry> &stack, std::vector<MemoryTra
                     // TLAS INTERNAL - BVH_INTERNAL_NODE
                     if (prefetch_topLevel == true && prefetch_leaf == false)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, 0, 0, true));
                     }
                     // BLAS INTERNAL - BVH_INTERNAL_NODE
                     else if (prefetch_topLevel == false && prefetch_leaf == false)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, 0, 0, true));
                     }
                     // TLAS LEAF - BVH_INSTANCE_LEAF
                     else if (prefetch_topLevel == true && prefetch_leaf == true)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF, 0, 0, true));
                     }
                     // BLAS LEAF - BVH_PRIMITIVE_LEAF_DESCRIPTOR
                     else if (prefetch_topLevel == false && prefetch_leaf == true)
                     {
-                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR, true));
+                        transactions.push_back(MemoryTransactionRecord(device_prefetch_addr, GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR, 0, 0, true));
                     }
                 }
             }
-            num_of_prefetches--;
+            prefetches--;
         }
     }
 }
@@ -753,7 +757,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
 
     unsigned total_nodes_accessed = 0;
     std::map<uint8_t*, unsigned> tree_level_map;
-    
+    stack_trend_unbound=0;
 	// Create ray
 	Ray ray;
 	ray.make_ray(origin, direction, Tmin, Tmax);
@@ -771,7 +775,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
     //uint8_t* topLevelASAddr = get_anv_accel_address((VkAccelerationStructureKHR)_topLevelAS);
     GEN_RT_BVH topBVH; //TODO: test hit with world before traversal
     GEN_RT_BVH_unpack(&topBVH, (uint8_t*)_topLevelAS);
-    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)_topLevelAS + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE, false, std::array<void*,6>{(uint8_t*)((uint64_t)_topLevelAS + topBVH.RootNodeOffset+device_offset),nullptr,nullptr,nullptr,nullptr,nullptr}));
+    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)_topLevelAS + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE, stack_trend_unbound, 0, false, std::array<void*,6>{(uint8_t*)((uint64_t)_topLevelAS + topBVH.RootNodeOffset+device_offset),nullptr,nullptr,nullptr,nullptr,nullptr}));
     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_STRUCTURE)]++;
     // root has no parents
     node_parent_map[(uint64_t)_topLevelAS + device_offset] = 0;
@@ -793,6 +797,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         ctx->func_sim->g_rt_world_set = true;
     }
 
+    if(ctx->device_runtime->g_print_traversal_trend) {
+        if(traversal_trend_file_name=="") {
+            auto now = std::chrono::system_clock::now();
+            auto UTC = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+            traversal_trend_file_name = "traversal_trend_"+std::to_string(UTC)+".txt";
+            std::cout << "Writing traversal_trend to file " << traversal_trend_file_name << std::endl;
+        }
+    }
+    std::string traversal_trend = ""; // append "u" when push happens, "o" when pop happens
     std::list<StackEntry> stack;
     tree_level_map[topRootAddr] = 1;
     
@@ -810,6 +823,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         {
             stack.push_back(StackEntry(topRootAddr, true, false, device_offset));
             push_ts_trend(stack);
+            traversal_trend += "R";
         }
     }
 
@@ -839,6 +853,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
             if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
                 generate_prefetches(stack, transactions, num_of_prefetches);
+            traversal_trend += "O";
         }
 
         while (next_node_addr > 0)
@@ -858,7 +873,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                 }
                 child_addr += node.ChildSize[i] * 64;
             }
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, false,child_addrs));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, stack_trend_unbound, !stack.empty(), false,child_addrs));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INTERNAL_NODE)]++;
             total_nodes_accessed++;
 
@@ -923,6 +938,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                         push_ts_trend(stack);
                         assert(tree_level_map.find(node_addr) != tree_level_map.end());
                         tree_level_map[child_addr] = tree_level_map[node_addr] + 1;
+                        traversal_trend += "L";
                     }
                     else
                     {
@@ -936,6 +952,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                             push_ts_trend(stack);
                             assert(tree_level_map.find(node_addr) != tree_level_map.end());
                             tree_level_map[child_addr] = tree_level_map[node_addr] + 1;
+                            traversal_trend += "I";
                         }
                     }
                 }
@@ -968,10 +985,11 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
             if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
                 generate_prefetches(stack, transactions, num_of_prefetches);
+            traversal_trend += "O";
 
             GEN_RT_BVH_INSTANCE_LEAF instanceLeaf;
             GEN_RT_BVH_INSTANCE_LEAF_unpack(&instanceLeaf, leaf_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF,false,std::array<void*,6>{(uint8_t*)((uint8_t *)(leaf_addr + instanceLeaf.BVHAddress) + (uint64_t)blas_addr_map[(void*)(uint8_t *)(leaf_addr + instanceLeaf.BVHAddress)] - (uint64_t)(uint8_t *)(leaf_addr + instanceLeaf.BVHAddress)),nullptr,nullptr,nullptr,nullptr,nullptr}));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF, stack_trend_unbound, !stack.empty(), false, std::array<void*,6>{(uint8_t*)((uint8_t *)(leaf_addr + instanceLeaf.BVHAddress) + (uint64_t)blas_addr_map[(void*)(uint8_t *)(leaf_addr + instanceLeaf.BVHAddress)] - (uint64_t)(uint8_t *)(leaf_addr + instanceLeaf.BVHAddress)),nullptr,nullptr,nullptr,nullptr,nullptr}));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INSTANCE_LEAF)]++;
             total_nodes_accessed++;
 
@@ -995,7 +1013,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             assert(blas_addr_map.find((void*)botLevelRootAddr) != blas_addr_map.end());
             device_offset = (uint64_t)blas_addr_map[(void*)botLevelRootAddr] - (uint64_t)botLevelRootAddr;
 
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)(botLevelRootAddr + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE,false,std::array<void*,6>{(uint8_t *)((uint64_t)leaf_addr + instanceLeaf.BVHAddress) + botLevelASAddr.RootNodeOffset+device_offset,nullptr,nullptr,nullptr,nullptr,nullptr}));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)(botLevelRootAddr + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE, stack_trend_unbound, !stack.empty(), false,std::array<void*,6>{(uint8_t *)((uint64_t)leaf_addr + instanceLeaf.BVHAddress) + botLevelASAddr.RootNodeOffset+device_offset,nullptr,nullptr,nullptr,nullptr,nullptr}));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_STRUCTURE)]++;
             
             if(ctx->device_runtime->g_print_node_parent_map) {
@@ -1032,6 +1050,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             push_ts_trend(stack);
             assert(tree_level_map.find(leaf_addr) != tree_level_map.end());
             tree_level_map[botLevelRootAddr] = tree_level_map[leaf_addr];
+            traversal_trend += "i";
 
             if (debugTraversal)
             {
@@ -1050,6 +1069,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                 num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
                 if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
                     generate_prefetches(stack, transactions, num_of_prefetches);
+                traversal_trend += "o";
 
                 // traverse bottom level internal nodes
                 while (next_node_addr > 0)
@@ -1070,7 +1090,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                         }
                         child_addr += node.ChildSize[i] * 64;
                     }                    
-                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE,false,child_addrs));
+                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, stack_trend_unbound, !stack.empty(), false,child_addrs));
                     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INTERNAL_NODE)]++;
                     total_nodes_accessed++;
 
@@ -1133,6 +1153,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                                 push_ts_trend(stack);
                                 assert(tree_level_map.find(node_addr) != tree_level_map.end());
                                 tree_level_map[child_addr] = tree_level_map[node_addr] + 1;
+                                traversal_trend += "l";
                             }
                             else
                             {
@@ -1146,6 +1167,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                                     push_ts_trend(stack);
                                     assert(tree_level_map.find(node_addr) != tree_level_map.end());
                                     tree_level_map[child_addr] = tree_level_map[node_addr] + 1;
+                                    traversal_trend += "i";
                                 }
                             }
                         }
@@ -1173,10 +1195,10 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                     num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
                     if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
                         generate_prefetches(stack, transactions, num_of_prefetches);
-
+                    traversal_trend += "o";
                     struct GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR leaf_descriptor;
                     GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR_unpack(&leaf_descriptor, leaf_addr);
-                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR));
+                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR, stack_trend_unbound, !stack.empty()));
                     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR)]++;
 
                     if (leaf_descriptor.LeafType == TYPE_QUAD)
@@ -1241,7 +1263,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                             closest_objectRay = objectRay;
                             min_thit_object = thit;
                             thread->add_ray_intersect();
-                            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF_HIT));
+                            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF_HIT, stack_trend_unbound, !stack.empty()));
                             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_QUAD_LEAF_HIT)]++;
                             total_nodes_accessed++;
 
@@ -1314,7 +1336,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                             }
                         }
                         else {
-                            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF));
+                            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF, stack_trend_unbound, !stack.empty()));
                             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_QUAD_LEAF)]++;
                             total_nodes_accessed++;
                         }
@@ -1328,7 +1350,7 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                         hit_procedural = true;
                         struct GEN_RT_BVH_PROCEDURAL_LEAF leaf;
                         GEN_RT_BVH_PROCEDURAL_LEAF_unpack(&leaf, leaf_addr);
-                        transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_PROCEDURAL_LEAF_length * 4, TransactionType::BVH_PROCEDURAL_LEAF));
+                        transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_PROCEDURAL_LEAF_length * 4, TransactionType::BVH_PROCEDURAL_LEAF, stack_trend_unbound, !stack.empty()));
                         ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_PROCEDURAL_LEAF)]++;
                         total_nodes_accessed++;
 
@@ -1421,7 +1443,15 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         fprintf(statfout, "\n");
         fflush(statfout); fclose(statfout);
     }
-    
+
+    // Add thread id to transactions. we will print access latencies in timing simulator
+    unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
+    unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
+    unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
+    for (auto &t : transactions) {
+        t.tid = tid;
+    }
+
     thread->set_rt_transactions(transactions);
     thread->set_rt_store_transactions(store_transactions);
 
@@ -1449,14 +1479,6 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
     for (auto t : transactions) {
         RT_DPRINTF("\ttransaction %d, address %p, size %d\n", t.type, t.address, t.size);
     }
-    if(ctx->device_runtime->g_print_mem_transactions) {
-        unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
-        unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
-        unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
-        for (auto t : transactions) {
-            memAccessVector.push_back({tid,t.address,t.size,static_cast<int>(t.type),t.child_addresses});
-        }
-    }
     if(ctx->device_runtime->g_print_node_parent_map) {
         if(node_parent_map_size < node_parent_map.size()) {
             if(node_parent_map_size == 0) {
@@ -1474,6 +1496,16 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             node_parent_map_file.close();
         }
     }
+
+    if(ctx->device_runtime->g_print_traversal_trend) {
+        unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
+        unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
+        unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;        
+        traversal_trend_file.open(traversal_trend_file_name, std::ofstream::out | std::ofstream::app);
+        traversal_trend_file << tid << "," << traversal_trend << "," << traversal_data.hit_geometry << std::endl;
+        traversal_trend_file.flush();
+        traversal_trend_file.close();
+    }    
 }
 
 void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
@@ -1599,7 +1631,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
     //uint8_t* topLevelASAddr = get_anv_accel_address((VkAccelerationStructureKHR)_topLevelAS);
     GEN_RT_BVH topBVH; //TODO: test hit with world before traversal
     GEN_RT_BVH_unpack(&topBVH, (uint8_t*)_topLevelAS);
-    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)_topLevelAS + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE));
+    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)_topLevelAS + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE, 0, 0));
     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_STRUCTURE)]++;
 
     uint8_t* topRootAddr = (uint8_t*)_topLevelAS + topBVH.RootNodeOffset;
@@ -1676,7 +1708,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
 
             num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
             if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
-                generate_prefetches_BFS(stack, transactions, num_of_prefetches);
+                generate_prefetches_BFS(stack, transactions, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().get_ttp_bfs_distance());
         }
         else
         {
@@ -1706,7 +1738,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
             node_addr = next_node_addr;
             struct GEN_RT_BVH_INTERNAL_NODE node;
             GEN_RT_BVH_INTERNAL_NODE_unpack(&node, node_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, 0, !stack.empty()));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INTERNAL_NODE)]++;
             total_nodes_accessed++;
 
@@ -1806,7 +1838,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
 
             GEN_RT_BVH_INSTANCE_LEAF instanceLeaf;
             GEN_RT_BVH_INSTANCE_LEAF_unpack(&instanceLeaf, leaf_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + device_offset), GEN_RT_BVH_INSTANCE_LEAF_length * 4, TransactionType::BVH_INSTANCE_LEAF, 0, !stack.empty()));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INSTANCE_LEAF)]++;
             total_nodes_accessed++;
 
@@ -1830,7 +1862,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
             assert(blas_addr_map.find((void*)botLevelRootAddr) != blas_addr_map.end());
             device_offset = (uint64_t)blas_addr_map[(void*)botLevelRootAddr] - (uint64_t)botLevelRootAddr;
 
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)(botLevelRootAddr + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)(botLevelRootAddr + device_offset), GEN_RT_BVH_length * 4, TransactionType::BVH_STRUCTURE, 0, !stack.empty()));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_STRUCTURE)]++;
 
             if (debugTraversal)
@@ -1871,7 +1903,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
 
             struct GEN_RT_BVH_INTERNAL_NODE node;
             GEN_RT_BVH_INTERNAL_NODE_unpack(&node, node_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + node_device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)node_addr + node_device_offset), GEN_RT_BVH_INTERNAL_NODE_length * 4, TransactionType::BVH_INTERNAL_NODE, 0, !stack.empty()));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_INTERNAL_NODE)]++;
             total_nodes_accessed++;
 
@@ -1967,7 +1999,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
 
             struct GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR leaf_descriptor;
             GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR_unpack(&leaf_descriptor, leaf_addr);
-            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR));
+            transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_PRIMITIVE_LEAF_DESCRIPTOR_length * 4, TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR, 0, !stack.empty()));
             ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_PRIMITIVE_LEAF_DESCRIPTOR)]++;
 
             if (leaf_descriptor.LeafType == TYPE_QUAD)
@@ -2032,7 +2064,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
                     closest_objectRay = node_objectRay;
                     min_thit_object = thit;
                     thread->add_ray_intersect();
-                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF_HIT));
+                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF_HIT, 0, !stack.empty()));
                     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_QUAD_LEAF_HIT)]++;
                     total_nodes_accessed++;
 
@@ -2105,7 +2137,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
                     }
                 }
                 else {
-                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF));
+                    transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_QUAD_LEAF_length * 4, TransactionType::BVH_QUAD_LEAF, 0, !stack.empty()));
                     ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_QUAD_LEAF)]++;
                     total_nodes_accessed++;
                 }
@@ -2119,7 +2151,7 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
                 hit_procedural = true;
                 struct GEN_RT_BVH_PROCEDURAL_LEAF leaf;
                 GEN_RT_BVH_PROCEDURAL_LEAF_unpack(&leaf, leaf_addr);
-                transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_PROCEDURAL_LEAF_length * 4, TransactionType::BVH_PROCEDURAL_LEAF));
+                transactions.push_back(MemoryTransactionRecord((uint8_t*)((uint64_t)leaf_addr + node_device_offset), GEN_RT_BVH_PROCEDURAL_LEAF_length * 4, TransactionType::BVH_PROCEDURAL_LEAF, 0, !stack.empty()));
                 ctx->func_sim->g_rt_mem_access_type[static_cast<int>(TransactionType::BVH_PROCEDURAL_LEAF)]++;
                 total_nodes_accessed++;
 
@@ -2235,6 +2267,14 @@ void VulkanRayTracing::traceRay_BFS(VkAccelerationStructureKHR _topLevelAS,
         //fprintf(statfout, "Size=%d, n_prefetches=%d\n", transactions.size(), n_prefetches);
         fprintf(statfout, "\n");
         fflush(statfout); fclose(statfout);
+    }
+
+    // Add thread id to transactions. we will print access latencies in timing simulator
+    unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;
+    unsigned tidy = thread->get_ctaid().y * thread->get_ntid().y + thread->get_tid().y;
+    unsigned tid = tidx + tidy * thread->get_nctaid().x * thread->get_ntid().x;
+    for (auto &t : transactions) {
+        t.tid = tid;
     }
 
     thread->set_rt_transactions(transactions);

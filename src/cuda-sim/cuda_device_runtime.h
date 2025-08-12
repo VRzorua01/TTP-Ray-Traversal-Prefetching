@@ -66,7 +66,8 @@ class cuda_device_runtime {
   bool g_chit_limit_study;
   // print node parent map for rt
   bool g_print_node_parent_map;
-
+  // print bvh traversal trend for rt
+  bool g_print_traversal_trend;
   // backward pointer
   class gpgpu_context* gpgpu_ctx;
 #if (CUDART_VERSION >= 5000)

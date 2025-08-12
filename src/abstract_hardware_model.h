@@ -228,10 +228,14 @@ enum rt_ray_status {
 #include <chrono>
 struct MemAccessType {
     int tid;
-    void* address;
+    new_addr_type address;
     int size; 
     int type;
-    std::array<void*,6> child_addresses;
+    unsigned long long start_cycle;
+    unsigned long long end_cycle;
+    int stack_trend;
+    int is_stack_non_empty;
+    bool is_prefetch_load;
 };
 extern std::vector<MemAccessType> memAccessVector;
 extern std::vector<int> chit_invoke_counters;
@@ -267,13 +271,16 @@ typedef struct ImageMemoryTransactionRecord {
 } ImageMemoryTransactionRecord;
 
 typedef struct MemoryTransactionRecord {
-    MemoryTransactionRecord(void* address, uint32_t size, TransactionType type, bool is_prefetch_load=false, std::array<void*,6> child_addresses = std::array<void*,6>{nullptr,nullptr,nullptr,nullptr,nullptr,nullptr})
-    : address(address), size(size), type(type), child_addresses(child_addresses), is_prefetch_load(is_prefetch_load) {}
+    MemoryTransactionRecord(void* address, uint32_t size, TransactionType type, int stack_trend=-1, int is_stack_non_empty=0, bool is_prefetch_load=false, std::array<void*,6> child_addresses = std::array<void*,6>{nullptr,nullptr,nullptr,nullptr,nullptr,nullptr})
+    : address(address), size(size), type(type), child_addresses(child_addresses), is_prefetch_load(is_prefetch_load), stack_trend(stack_trend), is_stack_non_empty(is_stack_non_empty) {}
     void* address;
     uint32_t size;
     TransactionType type;
     bool is_prefetch_load;
     std::array<void*,6> child_addresses;
+    int tid;
+    int stack_trend;
+    int is_stack_non_empty;
 } MemoryTransactionRecord;
 
 typedef struct MemoryStoreTransactionRecord {
@@ -1258,11 +1265,16 @@ typedef struct RTMemoryTransactionRecord {
     bool is_prefetch_load;
     std::bitset<4> mem_chunks;
     RTMemStatus status;
+    unsigned long long start_cycle;
+    unsigned long long end_cycle;
+    int tid;
+    int stack_trend;
+    int is_stack_non_empty;
     RTMemoryTransactionRecord() {
       status = RT_MEM_UNMARKED;
     }
-    RTMemoryTransactionRecord(new_addr_type address, uint32_t size, TransactionType type, bool is_prefetch_load=false)
-    : address(address), size(size), type(type), is_prefetch_load(is_prefetch_load) {
+    RTMemoryTransactionRecord(new_addr_type address, uint32_t size, TransactionType type, int tid=-1, int stack_trend=-1, int is_stack_non_empty=0, bool is_prefetch_load=false)
+    : address(address), size(size), type(type), tid(tid), stack_trend(stack_trend), is_stack_non_empty(is_stack_non_empty), is_prefetch_load(is_prefetch_load) {
       // Break into 32B chunks
       mem_chunks.reset();
       for (unsigned i=0; i<(size + 31)/32; i++) {

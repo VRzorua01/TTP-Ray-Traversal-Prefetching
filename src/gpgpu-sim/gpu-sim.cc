@@ -622,6 +622,8 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          "selects which traceRay traversal function to use, 0 = default DFS, 1 = BFS based", "0");
   option_parser_register(opp, "-stack_trend_prefetch", OPT_BOOL, &stack_trend_prefetch,
                          "predict and prefetch next accesses from traversal stack/queue", "0");
+  option_parser_register(opp, "-ttp_bfs_distance", OPT_INT32, &ttp_bfs_distance,
+                         "TTP BFS prefetch distance", "1");
   option_parser_register(opp, "-gpgpu_intermittent_stats", OPT_BOOL, &gpu_intermittent_stats,
                          "print intermittent stats", "0");
   option_parser_register(opp, "-gpgpu_intermittent_stats_freq", OPT_INT64, &gpu_intermittent_stats_freq,
@@ -773,7 +775,11 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
   option_parser_register(opp, "-print_node_parent_map", OPT_BOOL,
                          &(gpgpu_ctx->device_runtime->g_print_node_parent_map),
                          "Enable(1) or disable(0) printing node parent map of the BVH tree for ray tracing. Default: 0",
-                         "0");                         
+                         "0");            
+  option_parser_register(opp, "-print_traversal_trend", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_traversal_trend),
+                         "Enable(1) or disable(0) printing BVH traversal trend for ray tracing. Default: 0",
+                         "0");                                      
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1466,16 +1472,16 @@ void gpgpu_sim::gpu_print_stat() {
     memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
     std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
     memAccessFile.open(memAccessFileName, std::ofstream::out);
-    memAccessFile << "idx,tid,address,size,type\n";
+    memAccessFile << "idx,tid,address,size,type,start_cycle,end_cycle,stack_trend,is_stack_non_empty,is_prefetch_load\n";
     int accessIdx = 0;
     for(auto it: memAccessVector) {
       memAccessFile << accessIdx << "," 
                   << it.tid << ","
-                  << std::hex << it.address << "," << std::dec << it.size << ",";
-      for(auto it2: it.child_addresses)
-        if(it2 != nullptr)
-          memAccessFile << std::hex << it2 << ",";
-      memAccessFile << it.type << "\n";
+                  << std::hex << it.address << "," << std::dec << it.size << "," << it.type << "," << it.start_cycle << "," << it.end_cycle << "," << it.stack_trend << "," << it.is_stack_non_empty << "," << it.is_prefetch_load << "\n";
+      // for(auto it2: it.child_addresses)
+      //   if(it2 != nullptr)
+      //     memAccessFile << std::hex << it2 << ",";
+      // memAccessFile << it.type << "\n";
     }
     memAccessFile.close();
   }

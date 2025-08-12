@@ -39,7 +39,7 @@
 #include "gpgpu-sim/gpu-sim.h"
 #include "gpgpusim_entrypoint.h"
 #include "option_parser.h"
-
+std::vector<MemAccessType> memAccessVector = {};
 void mem_access_t::init(gpgpu_context *ctx) {
   gpgpu_ctx = ctx;
   m_uid = ++(gpgpu_ctx->sm_next_access_uid);
@@ -935,6 +935,9 @@ void warp_inst_t::set_rt_mem_transactions(unsigned int tid, std::vector<MemoryTr
       (new_addr_type)it->address,
       it->size,
       it->type,
+      it->tid,
+      it->stack_trend,
+      it->is_stack_non_empty,
       it->is_prefetch_load
     );
     if (!it->is_prefetch_load) { m_per_scalar_thread[tid].RT_mem_accesses.push_back(mem_record); }
@@ -1058,6 +1061,7 @@ void warp_inst_t::update_next_rt_accesses(std::deque<std::pair<new_addr_type, ne
             }
             // Update status
             m_per_scalar_thread[i].RT_mem_accesses.front().status = RTMemStatus::RT_MEM_AWAITING;
+            m_per_scalar_thread[i].RT_mem_accesses.front().start_cycle = GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle;            
           }
           demand_read_found = true;
         }
@@ -1185,6 +1189,10 @@ bool warp_inst_t::process_returned_mem_access(bool &mem_record_done, unsigned ti
         
         RT_DPRINTF("Thread %d collected all chunks for address 0x%x (size %d)\n", tid, mem_record.address, mem_record.size);
         RT_DPRINTF("Processing data of transaction type %d for %d cycles.\n", mem_record.type, n_delay_cycles);
+        if(GPGPU_Context()->device_runtime->g_print_mem_transactions) {
+          mem_record.end_cycle = GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle;
+          memAccessVector.push_back({mem_record.tid, mem_record.address, mem_record.size, static_cast<int>(mem_record.type), mem_record.start_cycle, mem_record.end_cycle, mem_record.stack_trend, mem_record.is_stack_non_empty, mem_record.is_prefetch_load});
+        }
         m_per_scalar_thread[tid].RT_mem_accesses.pop_front();
         mem_record_done = true;
 
