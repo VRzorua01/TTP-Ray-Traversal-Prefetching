@@ -68,6 +68,11 @@ class cuda_device_runtime {
   bool g_print_node_parent_map;
   // print bvh traversal trend for rt
   bool g_print_traversal_trend;
+  // perfect upwards traversal (pops >= 2 are always hit)
+  bool g_rt_perfect_upwards;
+  // perfect downwards traversal (pops == 1 are always hit)
+  bool g_rt_perfect_downwards;
+
   // backward pointer
   class gpgpu_context* gpgpu_ctx;
 #if (CUDART_VERSION >= 5000)

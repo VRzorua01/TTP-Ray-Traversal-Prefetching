@@ -3451,9 +3451,9 @@ mem_fetch* rt_unit::process_prefetch_queue(warp_inst_t &inst) {
   
   assert(!prefetch_mem_access_q.empty());
 
-  new_addr_type next_addr = prefetch_mem_access_q.front().first;
-  new_addr_type base_addr = prefetch_mem_access_q.front().second;
-  
+  new_addr_type next_addr = prefetch_mem_access_q.front().second.first;
+  new_addr_type base_addr = prefetch_mem_access_q.front().second.second;
+  m_prefetch_wait_times.push_back(m_core->get_gpu()->gpu_sim_cycle - prefetch_mem_access_q.front().first);
   prefetch_mem_access_q.pop_front();
 
   // Create the mem_access_t
@@ -3534,7 +3534,7 @@ mem_fetch* rt_unit::process_memory_chunks(warp_inst_t &inst) {
   // Remove duplicate entries from prefetch queue (Same as Treelet code)
   if (true) {
     for (int idx = 0; idx < prefetch_mem_access_q.size(); idx++) {
-      if (next_addr == prefetch_mem_access_q[idx].first) {
+      if (next_addr == prefetch_mem_access_q[idx].second.first) {
         prefetch_mem_access_q.erase(prefetch_mem_access_q.begin() + idx);
       }
     }
@@ -3558,7 +3558,11 @@ mem_fetch* rt_unit::process_memory_access_queue(warp_inst_t &inst) {
   
   // Track memory access type stats
   mem_access_q_type = static_cast<int>(next_access.type);
-  
+  if(m_config->gpgpu_ctx->device_runtime->g_rt_perfect_upwards && next_access.stack_trend > 1)
+    mem_access_q_perf_count = 1;
+  else if(m_config->gpgpu_ctx->device_runtime->g_rt_perfect_downwards && next_access.stack_trend <= 1)
+    mem_access_q_perf_count = 1;
+
   // If the size is larger than 32B, then split into chunks and add remaining chunks into mem_access_q
   if (next_access.size > 32) {
     RT_DPRINTF("Shader %d: Memory request > 32B. %dB request at 0x%x added chunks ", m_sid, next_access.size, next_access.address);
@@ -3571,6 +3575,10 @@ mem_fetch* rt_unit::process_memory_access_queue(warp_inst_t &inst) {
     for (unsigned i=1; i<((next_access.size+31)/32); i++) {
       mem_access_q.push_back((new_addr_type)(next_access.address + (i * 32)));
       RT_DPRINTF("0x%x, ", next_access.address + (i * 32));
+      if(m_config->gpgpu_ctx->device_runtime->g_rt_perfect_upwards && next_access.stack_trend > 1)
+        mem_access_q_perf_count++;
+      else if(m_config->gpgpu_ctx->device_runtime->g_rt_perfect_downwards && next_access.stack_trend == 1)
+        mem_access_q_perf_count++;
     }
     RT_DPRINTF("\n");
   }
@@ -3590,7 +3598,7 @@ mem_fetch* rt_unit::process_memory_access_queue(warp_inst_t &inst) {
   // Remove duplicate entries from prefetch queue (Same as Treelet code)
   if (true) {
     for (int idx = 0; idx < prefetch_mem_access_q.size(); idx++) {
-      if (next_addr == prefetch_mem_access_q[idx].first) {
+      if (next_addr == prefetch_mem_access_q[idx].second.first) {
         prefetch_mem_access_q.erase(prefetch_mem_access_q.begin() + idx);
       }
     }
@@ -3616,7 +3624,7 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
     }
   }
 
-  else if (m_config->m_rt_perfect_mem) {
+  else if (m_config->m_rt_perfect_mem || mem_access_q_perf_count) {
     new_addr_type addr = mf->get_addr();
     new_addr_type uncoalesced_base_addr = mf->get_uncoalesced_base_addr();
 
@@ -3653,7 +3661,8 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
         }
       }
     }
-    
+    if(mem_access_q_perf_count)
+      mem_access_q_perf_count--;
     delete mf;
     return;
   }
@@ -3706,7 +3715,7 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
 
         if (prefetch_access)
         {
-          prefetch_mem_access_q.push_front(std::make_pair(mf->get_uncoalesced_addr(), mf->get_uncoalesced_base_addr()));
+          prefetch_mem_access_q.push_front(std::make_pair(m_core->get_gpu()->gpu_sim_cycle, std::make_pair(mf->get_uncoalesced_addr(), mf->get_uncoalesced_base_addr())));
         }
         else
         {
@@ -3725,7 +3734,7 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
       RT_DPRINTF("Shader %d: Reservation fail, undoing request for 0x%x (base 0x%x)\n", m_sid, mf->get_uncoalesced_addr(), mf->get_uncoalesced_base_addr());
       if (prefetch_access)
       {
-        prefetch_mem_access_q.push_front(std::make_pair(mf->get_uncoalesced_addr(), mf->get_uncoalesced_base_addr()));
+        prefetch_mem_access_q.push_front(std::make_pair(m_core->get_gpu()->gpu_sim_cycle, std::make_pair(mf->get_uncoalesced_addr(), mf->get_uncoalesced_base_addr())));
       }
       else
       {

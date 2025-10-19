@@ -74,6 +74,7 @@
 class gpgpu_context;
 extern std::map<int,std::vector<int>> rt_start_finish_cycles;
 extern std::map<int,std::vector<std::array<int,15>>> rt_warp_latency_dist;
+extern std::vector<unsigned long long> m_prefetch_wait_times;
 enum exec_unit_type_t {
   NONE = 0,
   SP = 1,
@@ -1313,8 +1314,7 @@ class rt_unit : public pipelined_simd_unit {
         void send_prefetch_request(warp_inst_t &inst);
         mem_fetch* process_prefetch_queue(warp_inst_t &inst);
 
-        std::deque<std::pair<new_addr_type, new_addr_type>> prefetch_mem_access_q; // chunk addr, base addr
-        
+        std::deque< std::pair<unsigned long long, std::pair<new_addr_type, new_addr_type>>> prefetch_mem_access_q; // start_cycle, chunk addr, base addr
     protected:
       void process_memory_response(mem_fetch* mf, warp_inst_t &pipe_reg);
       mem_fetch* process_memory_stores();
@@ -1358,6 +1358,7 @@ class rt_unit : public pipelined_simd_unit {
       unsigned mem_access_q_warp_uid;
       new_addr_type mem_access_q_base_addr;
       int mem_access_q_type;
+      int mem_access_q_perf_count;
       
       std::map<unsigned /*warp_id*/,
            std::map<unsigned /*regnum*/, unsigned /*count*/>>

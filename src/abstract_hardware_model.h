@@ -1526,8 +1526,8 @@ class warp_inst_t : public inst_t {
   unsigned long long get_thread_end_cycle(unsigned int tid) const { return m_per_scalar_thread[tid].end_cycle; }
   void set_thread_end_cycle(unsigned long long cycle);
   
-  void update_next_rt_accesses(std::deque<std::pair<new_addr_type, new_addr_type>>& prefetch_mem_access_q);
-  RTMemoryTransactionRecord get_next_rt_mem_transaction(std::deque<std::pair<new_addr_type, new_addr_type>>& prefetch_mem_access_q);
+  void update_next_rt_accesses(std::deque<std::pair<unsigned long long, std::pair<new_addr_type, new_addr_type>>>& prefetch_mem_access_q);
+  RTMemoryTransactionRecord get_next_rt_mem_transaction(std::deque<std::pair<unsigned long long, std::pair<new_addr_type, new_addr_type>>>& prefetch_mem_access_q);
   void num_unique_mem_access(std::map<new_addr_type, unsigned> &addr_set);
   unsigned process_returned_mem_access(const mem_fetch *mf);
   bool process_returned_mem_access(const mem_fetch *mf, unsigned tid);

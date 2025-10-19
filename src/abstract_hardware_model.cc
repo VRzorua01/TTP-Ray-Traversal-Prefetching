@@ -1039,7 +1039,7 @@ void warp_inst_t::set_thread_end_cycle(unsigned long long cycle) {
     }
 }
 
-void warp_inst_t::update_next_rt_accesses(std::deque<std::pair<new_addr_type, new_addr_type>>& prefetch_mem_access_q) {
+void warp_inst_t::update_next_rt_accesses(std::deque< std::pair<unsigned long long, std::pair<new_addr_type, new_addr_type>>>& prefetch_mem_access_q) {
   
   // Iterate through every thread
   for (unsigned i=0; i<m_config->warp_size; i++) {
@@ -1082,7 +1082,7 @@ void warp_inst_t::update_next_rt_accesses(std::deque<std::pair<new_addr_type, ne
             if (next_access.size > 32) {
               // Create the memory chunks and push to prefetch_mem_access_q
               for (unsigned j=1; j<((next_access.size+31)/32); j++) {
-                prefetch_mem_access_q.push_back(std::make_pair((new_addr_type)(next_access.address + (j * 32)), (new_addr_type)next_access.address));
+                prefetch_mem_access_q.push_back(std::make_pair(GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle, std::make_pair((new_addr_type)(next_access.address + (j * 32)), (new_addr_type)next_access.address)));
               }
             }
           }
@@ -1094,7 +1094,7 @@ void warp_inst_t::update_next_rt_accesses(std::deque<std::pair<new_addr_type, ne
   unique_prefetches_per_warp.clear();
 }
 
-RTMemoryTransactionRecord warp_inst_t::get_next_rt_mem_transaction(std::deque<std::pair<new_addr_type, new_addr_type>>& prefetch_mem_access_q) {
+RTMemoryTransactionRecord warp_inst_t::get_next_rt_mem_transaction(std::deque< std::pair<unsigned long long, std::pair<new_addr_type, new_addr_type>>>& prefetch_mem_access_q) {
   // Update the list of next accesses
   update_next_rt_accesses(prefetch_mem_access_q);
   RTMemoryTransactionRecord next_access;

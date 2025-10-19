@@ -77,11 +77,13 @@ class gpgpu_sim_wrapper {};
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <numeric>
 //begin cycle, end cycle, smid
 std::map<int,std::array<int,3>> cta_start_finish_cycles;
 std::vector<int> cta_group_idx;// = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29};
 int next_cta_group_idx;
 int num_cta_groups;
+std::vector<unsigned long long> m_prefetch_wait_times;
 std::vector<std::vector<int>> static_cta_schedule;
 #include "cta_groups.h"
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
@@ -779,7 +781,19 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
   option_parser_register(opp, "-print_traversal_trend", OPT_BOOL,
                          &(gpgpu_ctx->device_runtime->g_print_traversal_trend),
                          "Enable(1) or disable(0) printing BVH traversal trend for ray tracing. Default: 0",
-                         "0");                                      
+                         "0");
+  option_parser_register(opp, "-print_traversal_trend", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_print_traversal_trend),
+                         "Enable(1) or disable(0) printing BVH traversal trend for ray tracing. Default: 0",
+                         "0");
+  option_parser_register(opp, "-rt_perfect_upwards", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_rt_perfect_upwards),
+                         "Enable(1) or disable(0) perfect upwards traversal (pops >= 2 are always hit). Default: 0",
+                         "0");
+  option_parser_register(opp, "-rt_perfect_downwards", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_rt_perfect_downwards),
+                         "Enable(1) or disable(0) perfect downwards traversal (pops == 1 are always hit). Default: 0",
+                         "0");
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1488,6 +1502,13 @@ void gpgpu_sim::gpu_print_stat() {
   std::string kernel_info_str = executed_kernel_info_string();
   fprintf(statfout, "%s", kernel_info_str.c_str());
 
+  if(m_config.stack_trend_prefetch) {
+    fprintf(statfout, "Average prefetch queue latency = %f\n", std::accumulate(m_prefetch_wait_times.begin(), m_prefetch_wait_times.end(), 0.0) / m_prefetch_wait_times.size());  
+    auto min_it = std::min_element(m_prefetch_wait_times.begin(), m_prefetch_wait_times.end());
+    auto max_it = std::max_element(m_prefetch_wait_times.begin(), m_prefetch_wait_times.end());
+    fprintf(statfout, "Max     prefetch queue latency = %lld\n", *max_it);
+    fprintf(statfout, "Min     prefetch queue latency = %lld\n", *min_it);    
+  }
   fprintf(statfout, "gpu_sim_cycle = %lld\n", gpu_sim_cycle);
   fprintf(statfout, "gpu_sim_insn = %lld\n", gpu_sim_insn);
   fprintf(statfout, "gpu_ipc = %12.4f\n", (float)gpu_sim_insn / gpu_sim_cycle);
