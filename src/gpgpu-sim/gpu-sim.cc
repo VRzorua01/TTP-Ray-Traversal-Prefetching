@@ -794,6 +794,14 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_rt_perfect_downwards),
                          "Enable(1) or disable(0) perfect downwards traversal (pops == 1 are always hit). Default: 0",
                          "0");
+  option_parser_register(opp, "-ttp_flex_arbitration", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_ttp_flex_arbitration),
+                         "Enable(1) or disable(0) flexible memory access arbitration for TTP. Enabling this causes prefetch requests to take priority if g_ttp_arbitration_cycles have passed since the last request. Default: 0",
+                         "0");
+  option_parser_register(opp, "-ttp_arbitration_cycles", OPT_INT32,
+                         &(gpgpu_ctx->device_runtime->g_ttp_arbitration_cycles),
+                         "Enable(1) or disable(0) Maximum number of cycles between two prefetch requests. Only relevant if g_ttp_flex_arbitration is enabled, and of course TTP itself. Default: 0",
+                         "0");
 }
 
 /////////////////////////////////////////////////////////////////////////////

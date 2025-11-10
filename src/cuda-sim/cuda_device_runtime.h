@@ -72,6 +72,10 @@ class cuda_device_runtime {
   bool g_rt_perfect_upwards;
   // perfect downwards traversal (pops == 1 are always hit)
   bool g_rt_perfect_downwards;
+  // enable flexible prefetch request arbitration
+  bool g_ttp_flex_arbitration;
+  // number of cycles for the arbitration
+  int g_ttp_arbitration_cycles;
 
   // backward pointer
   class gpgpu_context* gpgpu_ctx;

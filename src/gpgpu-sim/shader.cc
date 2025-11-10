@@ -2860,7 +2860,7 @@ rt_unit::rt_unit(mem_fetch_interface *icnt,
   m_stats = stats;
   m_sid = sid;
   m_tpc = tpc;
-  
+  cycles_since_last_prefetch_request = 0;
   n_warps = 0;
   
   m_L0_complet = new read_only_cache( "L0Complet", m_config->m_L0C_config, m_sid,
@@ -3156,7 +3156,10 @@ void rt_unit::cycle() {
   if (prefetch_opportunity && !m_current_warps.empty()) {
     warp_inst_t dummy_rt_inst = m_current_warps.begin()->second;
     send_prefetch_request(dummy_rt_inst);
+    cycles_since_last_prefetch_request = 0;
   }
+  else if(!prefetch_opportunity && !m_current_warps.empty())
+    cycles_since_last_prefetch_request++;
 
   // Place warp back
   if (!rt_inst.empty()) m_current_warps[rt_inst.get_uid()] = rt_inst;
@@ -3370,6 +3373,12 @@ void rt_unit::memory_cycle(warp_inst_t &inst) {
       return;
     }
     
+    if(m_config->gpgpu_ctx->device_runtime->g_ttp_flex_arbitration &&
+       cycles_since_last_prefetch_request >= m_config->gpgpu_ctx->device_runtime->g_ttp_arbitration_cycles &&
+       !m_current_warps.empty()) {
+        prefetch_opportunity = true;
+        return;
+    }
     // If coherence engine is stalled, don't send new request
     // TODO: Fix the thread intersection latencies so this doesn't happen
     if (m_config->m_rt_coherence_engine && !m_ray_coherence_engine->active()) return;

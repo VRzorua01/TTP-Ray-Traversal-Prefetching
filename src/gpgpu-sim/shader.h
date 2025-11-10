@@ -1355,6 +1355,7 @@ class rt_unit : public pipelined_simd_unit {
       std::deque<new_addr_type> mem_access_q;
       bool prefetch_access = false;
       bool prefetch_opportunity = false;
+      int cycles_since_last_prefetch_request;
       unsigned mem_access_q_warp_uid;
       new_addr_type mem_access_q_base_addr;
       int mem_access_q_type;
