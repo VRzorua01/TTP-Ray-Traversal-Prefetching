@@ -2862,6 +2862,7 @@ rt_unit::rt_unit(mem_fetch_interface *icnt,
   m_tpc = tpc;
   cycles_since_last_prefetch_request = 0;
   n_warps = 0;
+  mem_access_q_perf_count = 0;
   
   m_L0_complet = new read_only_cache( "L0Complet", m_config->m_L0C_config, m_sid,
                                       get_shader_constant_cache_id(), icnt, 
@@ -3633,7 +3634,8 @@ void rt_unit::process_cache_access(baseline_cache *cache, warp_inst_t &inst, mem
     }
   }
 
-  else if (m_config->m_rt_perfect_mem || mem_access_q_perf_count) {
+  else if (m_config->m_rt_perfect_mem || 
+          ((m_config->gpgpu_ctx->device_runtime->g_rt_perfect_downwards || m_config->gpgpu_ctx->device_runtime->g_rt_perfect_upwards) && mem_access_q_perf_count)) {
     new_addr_type addr = mf->get_addr();
     new_addr_type uncoalesced_base_addr = mf->get_uncoalesced_base_addr();
 
