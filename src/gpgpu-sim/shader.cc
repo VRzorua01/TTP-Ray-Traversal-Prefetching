@@ -1149,9 +1149,23 @@ void shader_core_ctx::decode() {
       } else if (pI1->oprnd_type == FP_OP) {
         m_stats->m_num_FPdecoded_insn[m_sid]++;
       }
+      if(pI1->op == op_type::RT_CORE_OP) {
+        int ctaid = m_warp[m_inst_fetch_buffer.m_warp_id]->get_kernel_cta_id();
+        if(rt_start_finish_cycles.find(ctaid) != rt_start_finish_cycles.end())
+          rt_start_finish_cycles[ctaid].insert(rt_start_finish_cycles[ctaid].end(), {m_sid, m_gpu->gpu_sim_cycle});
+        else
+          rt_start_finish_cycles.emplace(ctaid,std::vector<int>{m_sid, m_gpu->gpu_sim_cycle});
+      }      
       const warp_inst_t *pI2 =
           get_next_inst(m_inst_fetch_buffer.m_warp_id, pc + pI1->isize);
       if (pI2) {
+        if(pI2->op == op_type::RT_CORE_OP) {
+          int ctaid = m_warp[m_inst_fetch_buffer.m_warp_id]->get_kernel_cta_id();
+          if(rt_start_finish_cycles.find(ctaid) != rt_start_finish_cycles.end())
+            rt_start_finish_cycles[ctaid].insert(rt_start_finish_cycles[ctaid].end(), {m_sid, m_gpu->gpu_sim_cycle});
+          else
+            rt_start_finish_cycles.emplace(ctaid,std::vector<int>{m_sid, m_gpu->gpu_sim_cycle});
+        }         
         m_warp[m_inst_fetch_buffer.m_warp_id]->ibuffer_fill(1, pI2);
         m_warp[m_inst_fetch_buffer.m_warp_id]->inc_inst_in_pipeline();
         m_stats->m_num_decoded_insn[m_sid]++;
@@ -2907,6 +2921,7 @@ unsigned rt_unit::active_warps() {
   return warp_ids.size();
 }
 
+std::vector<int> ray_bounce_counter;
 void rt_unit::cycle() {
   // Debugging roofline plot
   cacheline_count = 0;
@@ -2925,10 +2940,11 @@ void rt_unit::cycle() {
     RT_DPRINTF("Shader %d: A new warp has arrived! uid: %d, warp id: %d\n", m_sid, pipe_reg.get_uid(), pipe_reg.warp_id());
     //printf("SM %d Warp %d arrived cycle %llu\n", m_sid, m_core->get_shd_warps()[pipe_reg.warp_id()]->get_kernel_cta_id(), current_cycle);
     int ctaid = m_core->get_shd_warps()[pipe_reg.warp_id()]->get_kernel_cta_id();
-    if(rt_start_finish_cycles.find(ctaid) != rt_start_finish_cycles.end())
-      rt_start_finish_cycles[ctaid].push_back(current_cycle);
-    else
-      rt_start_finish_cycles.emplace(ctaid,std::vector<int>{current_cycle});
+    if(ray_bounce_counter.size() < ctaid+1)
+      ray_bounce_counter.resize(ctaid+1,0);
+    ray_bounce_counter[ctaid]++;
+    pipe_reg.set_ray_bounce_count(ray_bounce_counter[ctaid]);    
+    rt_start_finish_cycles[ctaid].push_back(current_cycle);
     // for (unsigned i=0; i<m_config->warp_size; i++) {
     //   RT_DPRINTF("\tThread %d (%d mem): ", i, pipe_reg.mem_list_length(i));
     //   for (auto it=pipe_reg.get_thread_info(i).RT_mem_accesses.begin(); it!=pipe_reg.get_thread_info(i).RT_mem_accesses.end(); it++) {
@@ -3177,6 +3193,7 @@ void rt_unit::cycle() {
       //printf("SM %d Warp %d completed cycle %llu\n",m_sid, m_core->get_shd_warps()[it->second.warp_id()]->get_kernel_cta_id(), current_cycle);
       int ctaid = m_core->get_shd_warps()[it->second.warp_id()]->get_kernel_cta_id();
       rt_start_finish_cycles[ctaid].push_back(current_cycle);
+      rt_start_finish_cycles[ctaid].push_back(it->second.active_count());
       if (m_operand_collector->writeback(it->second)) {
         m_scoreboard->releaseRegisters(&it->second);
         m_core->warp_inst_complete(it->second);
@@ -3399,6 +3416,7 @@ void rt_unit::send_prefetch_request(warp_inst_t &inst) {
     mf = process_prefetch_queue(inst);
     if (mf) {
       process_cache_access(m_config->m_rt_use_l1d ? (baseline_cache *)L1D : (baseline_cache *)m_L0_complet, inst, mf);
+      numAllPrefetched++;
       if (false)
       {
           FILE *statfout = fopen("prefetch_addresses.txt", "a");
@@ -3469,7 +3487,10 @@ mem_fetch* rt_unit::process_prefetch_queue(warp_inst_t &inst) {
   // Create the mem_access_t
   mem_access_t access = create_mem_access(next_addr);
   access.set_uncoalesced_base_addr(base_addr);
-  
+  // For prefetches, tid is actually sm id
+  memAccessVector.push_back({m_sid, base_addr, access.get_size(), -1, 
+                                 m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle, 0, 0, 0, 
+                                 1, 0});
   // Create mf
   mem_fetch *mf = m_mf_allocator->alloc(
     inst, access, m_core->get_gpu()->gpu_sim_cycle + m_core->get_gpu()->gpu_tot_sim_cycle

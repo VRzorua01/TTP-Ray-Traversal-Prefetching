@@ -76,6 +76,8 @@ class cuda_device_runtime {
   bool g_ttp_flex_arbitration;
   // number of cycles for the arbitration
   int g_ttp_arbitration_cycles;
+  // Model park et al 2013
+  bool g_rt_leaf_only_ttp;
 
   // backward pointer
   class gpgpu_context* gpgpu_ctx;

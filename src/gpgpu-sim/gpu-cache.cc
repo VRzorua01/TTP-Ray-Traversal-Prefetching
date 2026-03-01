@@ -628,6 +628,7 @@ cache_stats::cache_stats() {
   m_cache_data_port_busy_cycles = 0;
   m_cache_fill_port_busy_cycles = 0;
   // Prefetcher Addition //
+  m_num_all_prefetched = 0;
   m_num_prefetched = 0;
   m_num_unused_prefetched = 0;
 }
@@ -783,8 +784,15 @@ cache_stats &cache_stats::operator+=(const cache_stats &cs) {
   g_rt_miss += cs.g_rt_miss;
   g_rt_cold_miss += cs.g_rt_cold_miss;
   // Prefetcher Addition //
+  m_num_all_prefetched += cs.m_num_all_prefetched;
   m_num_prefetched += cs.m_num_prefetched;
   m_num_unused_prefetched += cs.m_num_unused_prefetched;
+  for (int i = 0; i < 6; i++) {
+    m_prefetch_access_results[i] += cs.m_prefetch_access_results[i];
+  }
+  for (int i = 0; i < 4; i++) {
+    m_prefetch_access_miss_types[i] += cs.m_prefetch_access_miss_types[i];
+  }
 
   for (unsigned status = 0; status < NUM_CACHE_REQUEST_STATUS; ++status) {
     g_rt_cache_stats[status] += cs.g_rt_cache_stats[status];
@@ -832,10 +840,22 @@ void cache_stats::print_stats(FILE *fout, const char *cache_name) const {
   // Prefetcher Addition //
   unsigned long long g_rt_total_misses = g_rt_cache_stats[MISS] + g_rt_cache_stats[SECTOR_MISS];
   fprintf(fout, "\trt_total_misses = %d\n", g_rt_total_misses);
+  fprintf(fout, "\tm_num_all_prefetched = %d\n", numAllPrefetched);
+  fprintf(fout, "\tm_num_all_prefetch_cache_acceses = %d\n", m_num_all_prefetched);
   fprintf(fout, "\tm_num_prefetched = %d\n", m_num_prefetched);
   fprintf(fout, "\tm_num_unused_prefetched = %d\n", m_num_unused_prefetched);
   fprintf(fout, "\taccuracy = %.4f\n", (float)(m_num_prefetched - m_num_unused_prefetched)*100/(m_num_prefetched));
   fprintf(fout, "\tcoverage = %.4f\n", (float)(m_num_prefetched - m_num_unused_prefetched)*100/(g_rt_total_misses));
+  fprintf(fout, "\tprefetch_cache_access_results = ");
+  for (int i = 0; i < 6; i++) {
+    fprintf(fout, "%d ", m_prefetch_access_results[i]);
+  }
+  fprintf(fout, "\n");
+  fprintf(fout, "\tprefetch_cache_access_miss_types = ");
+  for (int i = 0; i < 4; i++) {
+    fprintf(fout, "%d ", m_prefetch_access_miss_types[i]);
+  }
+  fprintf(fout, "\n");
 
   unsigned total_misses = 0;
   unsigned total_accesses = 0;
@@ -1221,6 +1241,8 @@ void baseline_cache::send_read_request(new_addr_type addr,
 
     m_mshrs.add(mshr_addr, mf);
     do_miss = true;
+    if(mf->is_prefetched())
+      m_stats.m_prefetch_access_miss_types[0]++;
 
   } else if (!mshr_hit && mshr_avail &&
              (m_miss_queue.size() < m_config.m_miss_queue_size)) {
@@ -1230,6 +1252,8 @@ void baseline_cache::send_read_request(new_addr_type addr,
       m_tag_array->access(block_addr, time, cache_index, wb, evicted, mf);
 
     m_mshrs.add(mshr_addr, mf);
+    if(mf->is_prefetched())
+      m_stats.m_prefetch_access_miss_types[1]++;
     if (m_config.is_streaming() && m_config.m_cache_type == SECTOR) {
       m_tag_array->add_pending_line(mf);
     }
@@ -1242,10 +1266,16 @@ void baseline_cache::send_read_request(new_addr_type addr,
     if (!wa) events.push_back(cache_event(READ_REQUEST_SENT));
 
     do_miss = true;
-  } else if (mshr_hit && !mshr_avail)
+  } else if (mshr_hit && !mshr_avail) {
     m_stats.inc_fail_stats(mf->get_access_type(), MSHR_MERGE_ENTRY_FAIL);
-  else if (!mshr_hit && !mshr_avail)
+    if(mf->is_prefetched())
+      m_stats.m_prefetch_access_miss_types[2]++;
+  }
+  else if (!mshr_hit && !mshr_avail) {
     m_stats.inc_fail_stats(mf->get_access_type(), MSHR_ENTRY_FAIL);
+    if(mf->is_prefetched())
+      m_stats.m_prefetch_access_miss_types[3]++;
+  }
   else
     assert(0);
 }
@@ -1784,7 +1814,7 @@ enum cache_request_status data_cache::access(new_addr_type addr, mem_fetch *mf,
       // Prefetcher Addition //
       if(access_status == HIT)
       {
-        if(m_tag_array->get_block(cache_index)->m_prefetched)
+        if(m_tag_array->get_block(cache_index)->m_prefetched && !mf->is_prefetched())
         {
           m_tag_array->get_block(cache_index)->m_accessed = true;
           m_stats.g_rt_cache_stats[PREFETCH_HIT]++;
@@ -1806,6 +1836,11 @@ enum cache_request_status data_cache::access(new_addr_type addr, mem_fetch *mf,
             m_stats.g_rt_miss++;
           }
         }
+      }
+      else {
+        // Total number of cache accesses that prefetches generated
+        m_stats.m_num_all_prefetched++;
+        m_stats.m_prefetch_access_results[access_outcome]++;
       }
     }
   }

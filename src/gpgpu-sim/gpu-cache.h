@@ -1152,8 +1152,11 @@ class cache_stats {
   unsigned g_rt_cache_write_stats[NUM_CACHE_REQUEST_STATUS] = {};
 
   // Prefetcher Addition //
+  unsigned m_num_all_prefetched;
   unsigned m_num_prefetched;
   unsigned m_num_unused_prefetched;
+  unsigned m_prefetch_access_results[6] = {};
+  unsigned m_prefetch_access_miss_types[4] = {};
 
  private:
   bool check_valid(int type, int status) const;
@@ -1198,6 +1201,7 @@ class baseline_cache : public cache_t {
         m_mshrs(config.m_mshr_entries, config.m_mshr_max_merge),
         m_bandwidth_management(config) {
     init(name, config, memport, status);
+    m_sid = core_id;
   }
 
   void init(const char *name, const cache_config &config,
@@ -1310,6 +1314,7 @@ class baseline_cache : public cache_t {
   std::list<mem_fetch *> m_miss_queue;
   enum mem_fetch_status m_miss_queue_status;
   mem_fetch_interface *m_memport;
+  int m_sid;
 
   struct extra_mf_fields {
     extra_mf_fields() { m_valid = false; }

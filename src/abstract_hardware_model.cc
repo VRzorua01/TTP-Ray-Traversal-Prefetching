@@ -40,6 +40,7 @@
 #include "gpgpusim_entrypoint.h"
 #include "option_parser.h"
 std::vector<MemAccessType> memAccessVector = {};
+unsigned int numAllPrefetched = 0;
 void mem_access_t::init(gpgpu_context *ctx) {
   gpgpu_ctx = ctx;
   m_uid = ++(gpgpu_ctx->sm_next_access_uid);
@@ -1069,23 +1070,28 @@ void warp_inst_t::update_next_rt_accesses(std::deque< std::pair<unsigned long lo
         {
           //FILE *statfout = fopen("prefetch_addresses.txt", "a");
           //fprintf(statfout, "Before - %p, %d\n", (new_addr_type)next_access.address, m_per_scalar_thread[i].RT_mem_accesses.size());
-          m_per_scalar_thread[i].RT_mem_accesses.pop_front();
-          //fprintf(statfout, "After - %p, %d\n", (new_addr_type)next_access.address, m_per_scalar_thread[i].RT_mem_accesses.size());
-          //fflush(statfout); fclose(statfout);
-          
-          if (!addressExists(unique_prefetches_per_warp, (new_addr_type)next_access.address))
-          {
-            unique_prefetches_per_warp.push_back(next_access);
-            //if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
+          if(!GPGPU_Context()->device_runtime->g_rt_leaf_only_ttp || (m_per_scalar_thread[i].last_node_was_leaf || m_per_scalar_thread[i].intersection_delay != 0)) {
+            m_per_scalar_thread[i].RT_mem_accesses.pop_front();
+            //fprintf(statfout, "After - %p, %d\n", (new_addr_type)next_access.address, m_per_scalar_thread[i].RT_mem_accesses.size());
+            //fflush(statfout); fclose(statfout);
+            
+            if (!addressExists(unique_prefetches_per_warp, (new_addr_type)next_access.address))
+            {
+              unique_prefetches_per_warp.push_back(next_access);
+              //if (unique_prefetches_per_warp.size() > max_unique_prefetch_distance) { unique_prefetches_per_warp.pop_front(); }
 
-            // If the size (of prefetch) is larger than 32B, then split into chunks and add chunks into prefetch_mem_access_q
-            if (next_access.size > 32) {
-              // Create the memory chunks and push to prefetch_mem_access_q
-              for (unsigned j=1; j<((next_access.size+31)/32); j++) {
-                prefetch_mem_access_q.push_back(std::make_pair(GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle, std::make_pair((new_addr_type)(next_access.address + (j * 32)), (new_addr_type)next_access.address)));
+              // If the size (of prefetch) is larger than 32B, then split into chunks and add chunks into prefetch_mem_access_q
+              if (next_access.size > 32) {
+                // Create the memory chunks and push to prefetch_mem_access_q
+                for (unsigned j=1; j<((next_access.size+31)/32); j++) {
+                  prefetch_mem_access_q.push_back(std::make_pair(GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle, std::make_pair((new_addr_type)(next_access.address + (j * 32)), (new_addr_type)next_access.address)));
+                }
               }
             }
           }
+          // If we are not doing a leaf intersection test, then discard the prefetch request.
+          else if(GPGPU_Context()->device_runtime->g_rt_leaf_only_ttp && (!m_per_scalar_thread[i].last_node_was_leaf || m_per_scalar_thread[i].intersection_delay == 0))
+            m_per_scalar_thread[i].RT_mem_accesses.pop_front();
         }
       }
     }
@@ -1186,12 +1192,16 @@ bool warp_inst_t::process_returned_mem_access(bool &mem_record_done, unsigned ti
         // Set up delay of next intersection test
         unsigned n_delay_cycles = m_config->m_rt_intersection_latency.at(mem_record.type);
         m_per_scalar_thread[tid].intersection_delay += n_delay_cycles;
+        if(mem_record.type==TransactionType::BVH_QUAD_LEAF || mem_record.type==TransactionType::BVH_QUAD_LEAF_HIT)
+          m_per_scalar_thread[tid].last_node_was_leaf = true;
+        else
+          m_per_scalar_thread[tid].last_node_was_leaf = false;
         
         RT_DPRINTF("Thread %d collected all chunks for address 0x%x (size %d)\n", tid, mem_record.address, mem_record.size);
         RT_DPRINTF("Processing data of transaction type %d for %d cycles.\n", mem_record.type, n_delay_cycles);
         if(GPGPU_Context()->device_runtime->g_print_mem_transactions) {
           mem_record.end_cycle = GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle;
-          memAccessVector.push_back({mem_record.tid, mem_record.address, mem_record.size, static_cast<int>(mem_record.type), mem_record.start_cycle, mem_record.end_cycle, mem_record.stack_trend, mem_record.is_stack_non_empty, mem_record.is_prefetch_load});
+          memAccessVector.push_back({mem_record.tid, mem_record.address, mem_record.size, static_cast<int>(mem_record.type), mem_record.start_cycle, mem_record.end_cycle, mem_record.stack_trend, mem_record.is_stack_non_empty, mem_record.is_prefetch_load, ray_bounce_count});
         }
         m_per_scalar_thread[tid].RT_mem_accesses.pop_front();
         mem_record_done = true;

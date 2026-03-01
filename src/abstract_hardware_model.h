@@ -236,9 +236,11 @@ struct MemAccessType {
     int stack_trend;
     int is_stack_non_empty;
     bool is_prefetch_load;
+    int ray_bounce_count;
 };
 extern std::vector<MemAccessType> memAccessVector;
 extern std::vector<int> chit_invoke_counters;
+extern unsigned int numAllPrefetched;
 #if !defined(__VECTOR_TYPES_H__)
 #include "vector_types.h"
 #endif
@@ -1502,6 +1504,8 @@ class warp_inst_t : public inst_t {
     unsigned long long end_cycle;
     unsigned status_num_cycles[warp_statuses][ray_statuses] = {};
     unsigned m_uid;
+    // Indicates if the current intersection test is a bottom level leaf node (for modeling park et al.)
+    bool last_node_was_leaf = false;
     void clear_mem_accesses() {
       RT_mem_accesses.clear();
     }
@@ -1547,6 +1551,8 @@ class warp_inst_t : public inst_t {
   unsigned long long get_start_cycle() const {return m_start_cycle; }
   bool has_pred() const { return m_has_pred; }
   void set_pred() { m_has_pred = true; }
+  int get_ray_bounce_count() {return ray_bounce_count;}
+  void set_ray_bounce_count(int i) {ray_bounce_count=i;}
 
   // Prefetcher Addition //
   std::deque<RTMemoryTransactionRecord> unique_prefetches_per_warp;
@@ -1585,7 +1591,7 @@ class warp_inst_t : public inst_t {
   // Combined list + set to track insertion order with no duplicates (duplicates coalesced)
   std::deque<RTMemoryTransactionRecord> m_next_rt_accesses;
   std::set<std::pair<new_addr_type, unsigned> > m_next_rt_accesses_set;
-  
+  int ray_bounce_count;
   RTMemoryTransactionRecord m_current_rt_access;
 
   std::set<new_addr_type> m_pending_writes;

@@ -446,6 +446,7 @@ bool hasWritten = false;
 bool found_AS = false;
 std::map<uint64_t,uint64_t> node_parent_map;
 int node_parent_map_size = 0;
+std::ofstream tx_list_file;
 std::ofstream traversal_trend_file;
 std::string traversal_trend_file_name="";
 std::ofstream node_parent_map_file;
@@ -531,6 +532,9 @@ bool addressExistsinTransactions(const std::vector<MemoryTransactionRecord>& tra
 
 void generate_prefetches(std::list<StackEntry> &stack, std::vector<MemoryTransactionRecord>& transactions, uint8_t& num_of_prefetches)
 {
+    if(GPGPU_Context()->device_runtime->g_rt_leaf_only_ttp)
+        num_of_prefetches = 8;
+
     for (std::list<StackEntry>::reverse_iterator it = stack.rbegin(); it != stack.rend(); ++it)
     {
         if (num_of_prefetches > 0)
@@ -542,7 +546,7 @@ void generate_prefetches(std::list<StackEntry> &stack, std::vector<MemoryTransac
 
             uint8_t* device_prefetch_addr = (uint8_t*)((uint64_t)prefetch_addr + prefetch_device_offset);
 
-            //if (!(addressExistsinTransactions(transactions, device_prefetch_addr)))
+            if (!(addressExistsinTransactions(transactions, device_prefetch_addr)))
             {
                 if (debugPrefetcher)
                 {
@@ -850,9 +854,11 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
         {
             next_node_addr = stack.back().addr;
             stack.pop_back();
-            num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
-            if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
-                generate_prefetches(stack, transactions, num_of_prefetches);
+            if(!ctx->device_runtime->g_rt_leaf_only_ttp) { 
+                num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
+                if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
+                    generate_prefetches(stack, transactions, num_of_prefetches);
+            }
             traversal_trend += "O";
         }
 
@@ -982,9 +988,11 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
 
             uint8_t* leaf_addr = stack.back().addr;
             stack.pop_back();
-            num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
-            if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
-                generate_prefetches(stack, transactions, num_of_prefetches);
+            if(!ctx->device_runtime->g_rt_leaf_only_ttp) {
+                num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
+                if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
+                    generate_prefetches(stack, transactions, num_of_prefetches);
+            }
             traversal_trend += "O";
 
             GEN_RT_BVH_INSTANCE_LEAF instanceLeaf;
@@ -1066,9 +1074,11 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
                 uint8_t* node_addr = NULL;
                 uint8_t* next_node_addr = stack.back().addr;
                 stack.pop_back();
-                num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
-                if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
-                    generate_prefetches(stack, transactions, num_of_prefetches);
+                if(!ctx->device_runtime->g_rt_leaf_only_ttp) { 
+                    num_of_prefetches = pop_ts_trend(stack, GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_BFS_based_traversal());
+                    if (GPGPU_Context()->the_gpgpusim->g_the_gpu->get_config().is_stack_trend_prefetch())
+                        generate_prefetches(stack, transactions, num_of_prefetches);
+                }
                 traversal_trend += "o";
 
                 // traverse bottom level internal nodes
@@ -1496,6 +1506,21 @@ void VulkanRayTracing::traceRay(VkAccelerationStructureKHR _topLevelAS,
             node_parent_map_file.close();
         }
     }
+
+    if(!hasWritten) {
+        tx_list_file.open("tx_list.csv", std::ofstream::out);
+        tx_list_file << "tid,address,size,type,stack_trend,is_stack_non_empty,is_prefetch_load,ctaid\n";
+        hasWritten = true;
+    }
+    else 
+        tx_list_file.open("tx_list.csv", std::ofstream::out | std::ofstream::app);
+
+    for(auto &it: transactions) {
+      tx_list_file << it.tid << ","
+                  << std::hex << it.address << "," << std::dec << it.size << "," << (int)it.type << "," << it.stack_trend << "," << it.is_stack_non_empty << "," << it.is_prefetch_load
+                  << "," << it.tid/32 << "\n";
+    }
+    tx_list_file.close();
 
     if(ctx->device_runtime->g_print_traversal_trend) {
         unsigned tidx = thread->get_ctaid().x * thread->get_ntid().x + thread->get_tid().x;

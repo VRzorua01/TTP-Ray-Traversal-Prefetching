@@ -782,6 +782,10 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_print_traversal_trend),
                          "Enable(1) or disable(0) printing BVH traversal trend for ray tracing. Default: 0",
                          "0");
+  option_parser_register(opp, "-rt_leaf_only_ttp", OPT_BOOL,
+                         &(gpgpu_ctx->device_runtime->g_rt_leaf_only_ttp),
+                         "Enable(1) or disable(0) leaf only prefetching for TTP. Imitates Park et al. from 2013. Default: 0",
+                         "0");
   option_parser_register(opp, "-print_traversal_trend", OPT_BOOL,
                          &(gpgpu_ctx->device_runtime->g_print_traversal_trend),
                          "Enable(1) or disable(0) printing BVH traversal trend for ray tracing. Default: 0",
@@ -1474,17 +1478,9 @@ void gpgpu_sim::gpu_print_stat() {
       fprintf(statfout,"CTA: %d %lld %lld %d\n",it.first, it.second[0], it.second[1], it.second[2]);
   }
   if(m_config.gpgpu_ctx->device_runtime->g_print_rt_start_finish) {
-    for(auto it: rt_start_finish_cycles) {
-      for(int i = 0; i < it.second.size(); i+=2) {
-        fprintf(statfout,"RT: %d %lld %lld ",it.first, it.second[i], it.second[i+1]);
-          for (unsigned i=0; i<warp_statuses; i++) {
-            for (unsigned j=0; j<ray_statuses; j++) {
-              fprintf(statfout, "%d ", rt_warp_latency_dist[it.first][i/2][i*ray_statuses+j]);
-            }
-          }
-        fprintf(statfout,"\n");  
-      }
-    }
+    for(auto it: rt_start_finish_cycles)
+      for(int i = 0; i < it.second.size(); i+=5)
+        fprintf(stdout,"RT: %d, %d, %lld, %lld, %lld, %d\n", it.second[i], it.first, it.second[i+1], it.second[i+2], it.second[i+3], it.second[i+4]);
   }
   if(m_config.gpgpu_ctx->device_runtime->g_print_mem_transactions) {
     std::ofstream memAccessFile;
@@ -1494,12 +1490,12 @@ void gpgpu_sim::gpu_print_stat() {
     memAccessFileName = "memAccessFile_"+std::to_string(UTC)+".csv";
     std::cout << "Writing mem access to file " << memAccessFileName << std::endl;
     memAccessFile.open(memAccessFileName, std::ofstream::out);
-    memAccessFile << "idx,tid,address,size,type,start_cycle,end_cycle,stack_trend,is_stack_non_empty,is_prefetch_load\n";
+    memAccessFile << "tid,address,size,type,start_cycle,end_cycle,stack_trend,is_stack_non_empty,is_prefetch_load,ray_bounce_count,ctaid\n";
     int accessIdx = 0;
     for(auto it: memAccessVector) {
-      memAccessFile << accessIdx << "," 
-                  << it.tid << ","
-                  << std::hex << it.address << "," << std::dec << it.size << "," << it.type << "," << it.start_cycle << "," << it.end_cycle << "," << it.stack_trend << "," << it.is_stack_non_empty << "," << it.is_prefetch_load << "\n";
+      memAccessFile << it.tid << ","
+                  << std::hex << it.address << "," << std::dec << it.size << "," << it.type << "," << it.start_cycle << "," << it.end_cycle << "," << it.stack_trend << "," << it.is_stack_non_empty << "," << it.is_prefetch_load
+                  << "," << it.ray_bounce_count << "," << it.tid/32 << "\n";
       // for(auto it2: it.child_addresses)
       //   if(it2 != nullptr)
       //     memAccessFile << std::hex << it2 << ",";
