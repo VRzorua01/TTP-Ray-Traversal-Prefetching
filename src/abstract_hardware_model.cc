@@ -1083,7 +1083,7 @@ void warp_inst_t::update_next_rt_accesses(std::deque< std::pair<unsigned long lo
               // If the size (of prefetch) is larger than 32B, then split into chunks and add chunks into prefetch_mem_access_q
               if (next_access.size > 32) {
                 // Create the memory chunks and push to prefetch_mem_access_q
-                for (unsigned j=1; j<((next_access.size+31)/32); j++) {
+                for (unsigned j=0; j<((next_access.size+31)/32); j++) {
                   prefetch_mem_access_q.push_back(std::make_pair(GPGPU_Context()->the_gpgpusim->g_the_gpu->gpu_sim_cycle, std::make_pair((new_addr_type)(next_access.address + (j * 32)), (new_addr_type)next_access.address)));
                 }
               }
