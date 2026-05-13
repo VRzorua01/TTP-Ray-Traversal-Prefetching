@@ -1,3 +1,14 @@
+# TTP: Tree Traversal Prefetcher 
+This repo has the source code of ISCA2026 paper **TTP: A Hardware-Efficient Design for Precise Prefetching in Ray Tracing**.
+Following new config options are added to Vulkan-sim
+- `stack_trend_prefetch` Enables TTP when set to (1), default: 0
+- `BFS_based_traversal` Enabled BFS based traversal when set to (1). Default: 0
+- `ttp_bfs_distance` Sets the prefetch distance when TTP is used with BFS.
+- `ttp_flex_arbitration` Enable(1) or disable(0) flexible memory access arbitration for TTP. Enabling this causes prefetch requests to take priority if `ttp_arbitration_cycles` have passed since the last request. Default: 0
+- `ttp_arbitration_cycles` Arbitration cycle threshold. Only relevant when `ttp_flex_arbitration` is enabled.
+
+If you want to enable TTP, you only need to set `stack_trend_prefetch` to 1.
+
 #  Introduction   
 Welcome to Vulkan-Sim, a cycle level GPU simulator for Vulkan ray tracing workloads. Vulkan-Sim models a modern GPU architecture with a baseline RT unit architecture of our own based on past literature such as Intersection Prediction for Accelerated GPU Ray Tracing by Liu et al. from MICRO 2021.
 
