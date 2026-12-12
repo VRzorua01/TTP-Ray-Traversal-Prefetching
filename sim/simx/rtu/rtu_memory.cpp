@@ -33,6 +33,7 @@ void MemoryEngine::reset() {
   prefetch_queue_.clear();
   queued_prefetches_.clear();
   prefetched_lines_.clear();
+  prefetch_return_order_.clear();
   next_tag_ = 0;
   rr_ctx_ = 0;
   // The existing owner is responsible for resetting perf_ between runs.
@@ -51,6 +52,7 @@ void MemoryEngine::queue_prefetches(const std::vector<uint64_t>& addresses) {
         queued_prefetches_.count(addr) != 0) {
       continue;
     }
+    if (prefetch_queue_.size() >= 16) break;
     prefetch_queue_.push_back(addr);
     queued_prefetches_[addr] = true;
   }
@@ -86,6 +88,11 @@ void MemoryEngine::issue_memory() {
   };
 
   auto issue_prefetch = [&](SimChannel<MemReq>& port) -> bool {
+    if (std::any_of(mshr_.begin(), mshr_.end(), [](const Mshr& entry) {
+          return entry.valid && entry.prefetch;
+        })) {
+      return false;
+    }
     while (!prefetch_queue_.empty()) {
       // An RTU with one MSHR cannot safely prefetch without blocking demand.
       if (free_mshr_count() <= 1) return false;
@@ -199,14 +206,6 @@ void MemoryEngine::issue_memory() {
     e.addr = addr;
     e.waiters.push_back(leader);
 
-    // This is a *temporal association*, not proof that the prefetch avoided
-    // an RTCache miss: the prefetch might itself have hit an existing line.
-    auto prefetched = prefetched_lines_.find(addr);
-    if (prefetched != prefetched_lines_.end()) {
-      ++perf_.prefetch_useful;
-      prefetched_lines_.erase(prefetched);
-    }
-
     const uint32_t tag = next_tag_++;
     pending_[tag] = eidx;
 
@@ -224,6 +223,13 @@ void MemoryEngine::issue_memory() {
   }
 
   if (issued_this_tick) ++perf_.mem_issue_ticks;
+}
+
+const mem_block_t* MemoryEngine::consume_prefetch(uint64_t addr) {
+  const auto line = prefetched_lines_.find(addr);
+  if (line == prefetched_lines_.end()) return nullptr;
+  ++perf_.direct_buffer_reads;
+  return line->second.get();
 }
 
 void MemoryEngine::drain_mem_rsp() {
@@ -249,10 +255,15 @@ void MemoryEngine::drain_mem_rsp() {
         // This represents an RTU-level useful prefetch, not necessarily a
         // prevented RTCache miss.
         ++perf_.prefetch_useful;
-      } else {
-        // A bookkeeping hint only: without RTCache eviction callbacks this
-        // address is NOT guaranteed to be resident indefinitely.
-        prefetched_lines_[e.addr] = true;
+      }
+      // The acceleration structure is immutable during a dispatch.
+      if (rsp.data) {
+        if (prefetched_lines_.size() == kReturnLines) {
+          prefetched_lines_.erase(prefetch_return_order_.front());
+          prefetch_return_order_.pop_front();
+        }
+        prefetched_lines_.emplace(e.addr, rsp.data);
+        prefetch_return_order_.push_back(e.addr);
       }
     }
 

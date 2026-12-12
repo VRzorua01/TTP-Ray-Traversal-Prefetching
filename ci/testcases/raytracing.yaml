@@ -92,12 +92,13 @@ tests:
     prefix: rtu
     exact: [rays, hits, box_tests, tri_tests, callbacks]
 
-# Perf-regression twin of the model_parity-rt_raycast benchmark (same run, cycles-vs-baseline).
+# Single-core cycle regression for rt_raycast.
 - id: perf_gate-rt_raycast
   check: perf_gate
   via: blackbox
   app: rt_raycast
-  configs: -DVX_CFG_EXT_RTU_ENABLE
+  # This golden measures the L2-disabled topology.
+  configs: -DVX_CFG_EXT_RTU_ENABLE -DVX_CFG_L2_DISABLE
   shape:
     threads: [4, 16]
 

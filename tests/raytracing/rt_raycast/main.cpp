@@ -337,11 +337,13 @@ int main(int argc, char** argv) {
   std::string obj = std::string(ASSETS_PATHS) + "/sphere.obj";
   uint32_t W = 32, H = 24;
   std::string out = "output.ppm";
+  bool close_up = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "-m" && i+1 < argc) obj = argv[++i];
     else if (a == "-w" && i+1 < argc) W = std::stoi(argv[++i]);
     else if (a == "-h" && i+1 < argc) H = std::stoi(argv[++i]);
+    else if (a == "--close-up") close_up = true;
     else if (a == "-o" && i+1 < argc) out = argv[++i];
   }
 
@@ -381,13 +383,13 @@ int main(int argc, char** argv) {
   kernel_arg_t arg = {};
   arg.dst_width = W; arg.dst_height = H; arg.num_tris = (uint32_t)tris.size();
   vec3 view_dir = v3norm(v3(0.4f, 0.35f, 1.0f));
-  arg.camera_pos = v3add(center, v3scale(view_dir, 2.6f * radius));
+  arg.camera_pos = v3add(center, v3scale(view_dir, (close_up ? 1.8f : 2.6f) * radius));
   arg.camera_forward = v3norm(v3sub(center, arg.camera_pos));
   vec3 world_up = v3(0.f, 1.f, 0.f);
   arg.camera_right = v3norm(v3cross(arg.camera_forward, world_up));
   arg.camera_up = v3cross(arg.camera_right, arg.camera_forward);
   float aspect = (float)W / (float)H;
-  float half_h = std::tan(0.5f * 50.0f * 3.14159265f / 180.0f);
+  float half_h = std::tan(0.5f * (close_up ? 25.0f : 50.0f) * 3.14159265f / 180.0f);
   arg.viewplane_y = 2.0f * half_h;
   arg.viewplane_x = arg.viewplane_y * aspect;
   arg.light_pos = v3add(center, v3(3.f*radius, 4.f*radius, 2.f*radius));

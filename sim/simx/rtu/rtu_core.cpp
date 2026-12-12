@@ -264,6 +264,7 @@ public:
         "[rtu-stats] mem_reads=%llu fetches_merged=%llu mshr_full=%llu\n"
         "[rtu-stats] ttp=%u prefetch_requests=%llu prefetch_responses=%llu "
         "prefetch_useful=%llu prefetch_unused=%llu\n"
+        "[rtu-stats] direct_buffer_reads=%llu\n"
         "[rtu-stats] stack_pushes=%llu stack_pops=%llu\n"
         "[rtu-stats] bvh_nodes=%llu bvh_leaves=%llu box_tests=%llu tri_tests=%llu\n"
         "[rtu-stats] busy_ticks=%llu front_end_ticks=%llu mem_issue_ticks=%llu\n"
@@ -283,6 +284,7 @@ public:
         (unsigned long long)p.prefetch_responses,
         (unsigned long long)p.prefetch_useful,
         (unsigned long long)(p.prefetch_responses - p.prefetch_useful),
+        (unsigned long long)p.direct_buffer_reads,
         (unsigned long long)p.bvh_stack_pushes,
         (unsigned long long)p.bvh_stack_pops,
         (unsigned long long)p.bvh_nodes_fetched,
@@ -542,6 +544,8 @@ public:
     Slot& s = pool_.at(cx.slot);
     SceneView sv;
     sv.lines     = &cx.lines;
+    if (ttp_enabled_)
+      sv.read_prefetched = [this](uint64_t addr) { return mem_engine_.consume_prefetch(addr); };
     sv.base_line = cx.base_line;
     sv.byte_off  = cx.byte_off;
     sv.ttp_enabled = ttp_enabled_;
@@ -616,8 +620,9 @@ public:
     if (tri) lat = std::max(lat, TriPe::pipe_depth());
     lat += kRtuXformLatency * inst;
     cx.pe_lat = lat;
+    cx.buffer_cycles = sv.direct_buffer_reads;
     perf_stats_.walker_cycles_total += cx.fsm_states * kRtuPhasesPerStep
-                                     + cx.img_states * kRtuPhasesImageAdd + lat;
+                                     + cx.img_states * kRtuPhasesImageAdd + cx.buffer_cycles + lat;
 
     if (r.stalled) {
       cx.req_addr   = sv.miss_line;
@@ -627,7 +632,7 @@ public:
       if (raylog::enabled()) raylog::on_walk_done(cx.lines);
       cx.next_state = CtxState::DONE;
     }
-    cx.state = (cx.fsm_states || lat) ? CtxState::PE : cx.next_state;
+    cx.state = (cx.fsm_states || cx.buffer_cycles || lat) ? CtxState::PE : cx.next_state;
     if (cx.state == CtxState::DONE) retire_context(cx);
   }
 
@@ -646,7 +651,13 @@ public:
       for (uint32_t i = 0; i < n; ++i) {
         uint32_t idx = (rr_exec_ + i) % n;
         Context& cx = contexts_[idx];
-        if (!cx.valid || cx.state != CtxState::PE || cx.fsm_states == 0) continue;
+        if (!cx.valid || cx.state != CtxState::PE) continue;
+        if (cx.buffer_cycles != 0) {
+          --cx.buffer_cycles;
+          rr_exec_ = (idx + 1) % n;
+          break;
+        }
+        if (cx.fsm_states == 0) continue;
         uint32_t cost = kRtuPhasesPerStep;
         if (cx.img_states != 0) {
           --cx.img_states;
@@ -664,7 +675,7 @@ public:
       Context& cx = contexts_[i];
       if (!cx.valid || cx.state != CtxState::PE) continue;
       busy = true;
-      if (cx.fsm_states != 0) continue;   // still owes the front end
+      if (cx.fsm_states != 0 || cx.buffer_cycles != 0) continue;
       if (cx.pe_lat > 0) --cx.pe_lat;
       if (cx.pe_lat == 0) {
         cx.state = cx.next_state;

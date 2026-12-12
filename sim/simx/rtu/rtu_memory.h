@@ -20,18 +20,16 @@
 //   MSHR   — allocate an entry for the line and issue exactly one load.
 //   TTP    — issue queued speculative lines only when no demand is ready.
 //
-// Duplicate fetches are not coalesced: one context, one tag, one fetch. A
-// coherent warp descending a shared tree therefore re-requests each node once
-// per ray, and the caches absorb it.
-//
-// Demand responses fan one line out to every waiter. Prefetch responses only
-// retire their MSHR; the cache fill makes the line available to later demand.
+// Outstanding reads can serve multiple waiting contexts. Completed prefetches
+// can also supply later reads directly from the return buffer.
 
 #ifndef _VX_RTU_MEMORY_H_
 #define _VX_RTU_MEMORY_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -52,6 +50,7 @@ public:
       perf_(perf) {}
 
   void reset();
+  const mem_block_t* consume_prefetch(uint64_t addr);
 
   // SELECT -> MSHR -> issue. At most one distinct line leaves the RTU
   // per port per tick. Demand requests have priority over speculative fills.
@@ -84,7 +83,9 @@ private:
   std::unordered_map<uint32_t, uint32_t> pending_;
   std::deque<uint64_t> prefetch_queue_;
   std::unordered_map<uint64_t, bool> queued_prefetches_;
-  std::unordered_map<uint64_t, bool> prefetched_lines_;
+  static constexpr std::size_t kReturnLines = 32;
+  std::unordered_map<uint64_t, std::shared_ptr<const mem_block_t>> prefetched_lines_;
+  std::deque<uint64_t> prefetch_return_order_;
   uint32_t next_tag_ = 0;
   uint32_t rr_ctx_   = 0;   // SELECT rotation
 };

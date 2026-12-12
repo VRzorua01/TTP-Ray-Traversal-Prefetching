@@ -13,7 +13,6 @@ dpi_is_enabled = "expr: $SV_DPI"
 VX_CFG_ICACHE_ENABLE = true
 VX_CFG_DCACHE_ENABLE = true
 VX_CFG_LMEM_ENABLE = true
-VX_CFG_L2_ENABLE = false
 VX_CFG_L3_ENABLE = false
 
 
@@ -44,6 +43,8 @@ VX_CFG_EXT_TEX_ENABLE = false
 VX_CFG_EXT_RASTER_ENABLE = false
 VX_CFG_EXT_OM_ENABLE = false
 VX_CFG_EXT_RTU_ENABLE = false
+# Retain BVH and triangle lines downstream of the socket RT cache.
+VX_CFG_L2_ENABLE = "expr: $VX_CFG_EXT_RTU_ENABLE"
 VX_CFG_EXT_MUFU_ENABLE = false
 # Wide loads and stores (vx_flw.d/.q, vx_fsw.d/.q): 2 or 4 consecutive words
 # to or from an aligned FP register group, one flw/fsw uop per word. Requires
@@ -523,10 +524,8 @@ VX_CFG_RCACHE_MREQ_SIZE = 0
 VX_CFG_NUM_RCACHES      = "expr: max(1, up($VX_CFG_NUM_RASTER_CORES / 4))"
 
 [rtcache]
-# RTU-private L1 BVH/scene cache. Mirrors the rcache shape
-# (raster cache) — RtuCore goes direct to L2 today; this cache sits
-# between them so cross-ray reuse of the same BVH nodes (root,
-# upper-level internals) hits in L1 instead of thrashing L2.
+# Socket-local L1 BVH/scene cache absorbs cross-ray reuse. Its misses
+# use the shared cluster L2 when enabled.
 # Sized larger than rcache because BVH walks touch many more lines
 # per ray (root + a couple internals + leaf + tri data ≈ 5-8 lines
 # per primary ray; secondary rays reuse the upper-level set).

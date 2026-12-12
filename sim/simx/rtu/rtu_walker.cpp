@@ -49,6 +49,12 @@ void read_scene_bytes(SceneView& sv, uint32_t off, uint32_t len, uint8_t* out) {
     uint32_t bo = pos % VX_CFG_MEM_BLOCK_SIZE;
     uint32_t n  = std::min(len - done, VX_CFG_MEM_BLOCK_SIZE - bo);
     auto it = sv.lines->find(addr);
+    if (it == sv.lines->end() && !sv.miss && sv.read_prefetched) {
+      if (const auto* data = sv.read_prefetched(addr)) {
+        it = sv.lines->emplace(addr, *data).first;
+        ++sv.direct_buffer_reads;
+      }
+    }
     if (it == sv.lines->end()) {
       if (!sv.miss) {
         sv.miss = true;
@@ -444,6 +450,16 @@ void walk_bvh4_subtree(SceneView& sv,
       decode_bvh4_node(
           reinterpret_cast<const VxBvhInternalNode*>(node_buf), count, nv);
 #endif
+
+      if (sv.ttp_enabled && ++sv.ttp_seen_events > sv.ttp_processed_events) {
+        for (uint32_t i = 0; i < nv.n_children; ++i) {
+          const uint32_t child = nv.child_offsets[i];
+          if (child == kVxBvhChildEmpty) continue;
+          const auto addr = scene_line_addr(sv, child & kVxBvhChildOffsetMask);
+          if (sv.lines->count(addr) == 0)
+            sv.prefetch_lines.push_back(addr);
+        }
+      }
 
       struct ChildHit { uint32_t offset; float t_near; };
       ChildHit hits[kVxBvhMaxWidth];

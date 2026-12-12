@@ -44,6 +44,11 @@ __kernel void kernel_main(kernel_arg_t* arg) {
   uint32_t y = blockIdx.y;
   if (x >= arg->dst_width || y >= arg->dst_height) return;
 
+#ifdef RT_RAYCAST_DISPERSED
+  if (arg->dst_width % blockDim.x == 0)
+    x = threadIdx.x * (arg->dst_width / blockDim.x) + blockIdx.x;
+#endif
+
   // Perspective primary ray (same framing as regression/raycast).
   float x_ndc = (x + 0.5f) / arg->dst_width  - 0.5f;
   float y_ndc = (y + 0.5f) / arg->dst_height - 0.5f;

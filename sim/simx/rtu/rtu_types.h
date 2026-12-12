@@ -30,6 +30,7 @@
 #include <array>
 #include <cstddef>   // offsetof (flat<->BVH layout cross-check)
 #include <cstdint>
+#include <functional>
 #include <ostream>
 #include <unordered_map>
 #include <vector>
@@ -479,7 +480,9 @@ struct Slot {
 // walker reports it and stops, and the context fetches it. That is the whole
 // demand-fetch model: the walk itself discovers the fetch stream.
 struct SceneView {
-  const std::unordered_map<uint64_t, LineBuf>* lines = nullptr;
+  std::unordered_map<uint64_t, LineBuf>* lines = nullptr;
+  std::function<const mem_block_t*(uint64_t)> read_prefetched;
+  uint32_t direct_buffer_reads = 0;
   uint64_t base_line = 0;   // line holding the scene's first byte
   uint32_t byte_off  = 0;   // scene base within that line
   bool     miss      = false;
@@ -518,6 +521,7 @@ struct Context {
   // independent of the order).
   uint32_t fsm_states = 0;
   uint32_t img_states = 0;
+  uint32_t buffer_cycles = 0;
   uint32_t pe_lat     = 0;
   // Cumulative test counts already charged. A probe re-runs the walk from the
   // root, so the work of the newest step is the difference against these.
@@ -596,6 +600,7 @@ struct PerfStats {
   uint64_t mem_issue_ticks      = 0;
   uint64_t prefetch_requests    = 0;
   uint64_t prefetch_responses   = 0;
+  uint64_t direct_buffer_reads = 0;
   uint64_t prefetch_useful      = 0;
   uint64_t front_end_busy_ticks = 0;
   // Fetches the front end folded onto an already-in-flight line: the leader
@@ -641,6 +646,7 @@ struct PerfStats {
     mem_issue_ticks        += rhs.mem_issue_ticks;
     prefetch_requests      += rhs.prefetch_requests;
     prefetch_responses     += rhs.prefetch_responses;
+    direct_buffer_reads += rhs.direct_buffer_reads;
     prefetch_useful        += rhs.prefetch_useful;
     fetches_merged         += rhs.fetches_merged;
     mshr_full_stalls       += rhs.mshr_full_stalls;

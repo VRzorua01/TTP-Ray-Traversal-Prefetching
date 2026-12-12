@@ -96,7 +96,7 @@ The original `rtu_memory.cpp` serviced **demand-only** fetches. The modified mem
 
 - `prefetch_queue_`: FIFO of candidate lines awaiting issue.
 - `queued_prefetches_`: suppresses duplicate queued addresses.
-- `prefetched_lines_`: records completed speculative addresses for temporal-use accounting and additional filtering.
+- A 32-line FIFO retains completed prefetches for the current dispatch. The walker can read those lines directly at one shared front-end cycle per lookup. `direct_buffer_reads` counts the hits.
 - Checks against outstanding requests and context-local fetched lines suppress more redundant candidates.
 - Demand requests have priority; prefetches issue only when no demand is selected for the available request port.
 - Both request classes share a finite table sized by `VX_CFG_RTU_NUM_CTX`; prefetch admission leaves at least one free entry at issue time.
@@ -326,12 +326,14 @@ The aggressive version generated prefetches during some descent operations and i
 
 Smaller BVHs (e.g., sphere/cone at roughly 4.7–4.8 KB) showed very high baseline cache hit rates and negligible or negative prefetch benefit. This motivated larger-scene testing.
 
+With `VX_RTU_TTP=1`, the predictor offers child lines as soon as a parent is decoded and still uses stack-pop hints. It queues up to 16 candidates and can keep one prefetch in flight. The walker reads completed prefetches from the 2 KiB buffer. For the close-up benchmark, pass `--close-up` for the 25-degree camera and compile the raycast kernel with `-DRT_RAYCAST_DISPERSED` to spread lanes across the row.
+
 ## Interpreting statistics correctly
 
 - **Demand hits/misses** report RTCache outcomes for requests marked as non-prefetch.
 - **Prefetch hits/misses** report outcomes of speculative requests. A *prefetch miss* is not automatically a useful prefetch.
 - **Total RTCache misses** = demand misses + prefetch misses (plus any separately counted merges if a particular analysis requires them). TTP may increase this total while still improving execution time.
-- **`prefetch_useful` is a temporal-association counter**, not proof that the corresponding request avoided a miss or reduced execution cycles. A later demand can match an earlier prefetch even if the prefetch was itself an RTCache hit. In the current benchmark logs it often equals `prefetch_requests`; do **not** interpret that as 100% effective prediction accuracy.
+- **`prefetch_useful`** counts completed prefetch responses that served a waiting demand. **`direct_buffer_reads`** counts reads served directly from the return buffer.
 - **`mshr_full`** counts RTU memory-engine allocation stalls, not necessarily occupancy of the RTCache's own MSHRs.
 - **Cycle reduction** is computed as `(cycles_off - cycles_on) / cycles_off`; actual speedup is `cycles_off / cycles_on`.
 - All reported experiments are from the specified tested configurations; alternate RTU configurations, scenes, or simulator revisions need fresh measurements.
@@ -340,7 +342,7 @@ Smaller BVHs (e.g., sphere/cone at roughly 4.7–4.8 KB) showed very high baseli
 
 1. **Prefetch timing is approximate.** The walker computes functional traversal progress and generates candidate addresses during a probe. The core queues those candidates after the walk returns; the request is not necessarily issued at the precise simulated cycle of the triggering stack pop. A cycle-stepped traversal/prefetch pipeline would improve timing fidelity.
 2. **Traversal is replayed rather than resumed from a stored hardware stack.** The high-water mark suppresses replay-duplicate predictions and reconstructs predictor state, but this is not a persistent RTL traversal stack or complete architectural state checkpoint.
-3. **`prefetched_lines_` is not eviction-aware.** Completed prefetch addresses can remain recorded after the corresponding RTCache line is evicted, potentially suppressing a beneficial later prefetch.
+3. **Return data is scoped to the dispatch.** Acceleration structures must remain immutable while rays traverse them.
 4. **Speculative/demand contention.** Both use the RTU's bounded outstanding-request table. Demand-first arbitration and reserving one free entry mitigate—but do not eliminate—demand stalls under load.
 5. **Prefetch usefulness needs better instrumentation.** Future counters should distinguish redundant cache hits, late prefetches joined by demands, timely cache fills subsequently used, unused fills, and any cache pollution. Cycle timestamps for prediction, issue, completion, and demand would quantify lead time.
 6. **Algorithmic fidelity remains to be verified against Vulkan-Sim.** The conceptual stack-pop predictor is implemented, but stack semantics, pointer lifecycle, cache granularity, prefetch scheduling, and the latency model differ across simulators. Side-by-side tracing with matched BVHs/rays is a stronger comparison than raw source-code line counts.
